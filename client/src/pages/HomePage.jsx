@@ -88,8 +88,8 @@ export default function HomePage() {
         <main className="min-h-screen bg-paper flex flex-col items-center justify-center px-4 py-12">
             {/* Header */}
             <motion.div
-                initial={{ opacity: 0, y: -12 }}
-                animate={{ opacity: 1, y: 0 }}
+                initial={{ y: -12 }}
+                animate={{ y: 0 }}
                 transition={{ duration: 0.3 }}
                 className="text-center mb-10"
             >
@@ -106,8 +106,8 @@ export default function HomePage() {
 
             {/* Card */}
             <motion.div
-                initial={{ opacity: 0, y: 16 }}
-                animate={{ opacity: 1, y: 0 }}
+                initial={{ y: 16 }}
+                animate={{ y: 0 }}
                 transition={{ duration: 0.35, delay: 0.1 }}
                 className="bg-white border-3 border-ink rounded-xl w-full max-w-md shadow-none"
             >
@@ -138,7 +138,7 @@ export default function HomePage() {
 
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
-                                <label htmlFor="difficulty" className={labelCls}>Difficulty</label>
+                                    <label htmlFor="difficulty" className={labelCls}>Difficulty</label>
                                     <select id="difficulty" {...createForm.register('difficulty')} className={selectCls}>
                                         <option value="EASY">Easy</option>
                                         <option value="MEDIUM">Medium</option>
@@ -146,7 +146,7 @@ export default function HomePage() {
                                     </select>
                                 </div>
                                 <div>
-                                <label htmlFor="maxPlayers" className={labelCls}>Max Players</label>
+                                    <label htmlFor="maxPlayers" className={labelCls}>Max Players</label>
                                     <select id="maxPlayers" {...createForm.register('maxPlayers')} className={selectCls}>
                                         <option value={20}>20</option>
                                         <option value={30}>30</option>
@@ -157,7 +157,7 @@ export default function HomePage() {
 
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
-                                <label htmlFor="questionCount" className={labelCls}>Questions</label>
+                                    <label htmlFor="questionCount" className={labelCls}>Questions</label>
                                     <select id="questionCount" {...createForm.register('questionCount')} className={selectCls}>
                                         {[10, 15, 20, 25, 30].map((n) => (
                                             <option key={n} value={n}>{n}</option>
@@ -165,7 +165,7 @@ export default function HomePage() {
                                     </select>
                                 </div>
                                 <div>
-                                <label htmlFor="timePerQuestion" className={labelCls}>Timer (sec)</label>
+                                    <label htmlFor="timePerQuestion" className={labelCls}>Timer (sec)</label>
                                     <select id="timePerQuestion" {...createForm.register('timePerQuestion')} className={selectCls}>
                                         {[10, 15, 20, 25].map((n) => (
                                             <option key={n} value={n}>{n}s</option>

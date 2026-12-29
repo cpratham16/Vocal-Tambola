@@ -50,7 +50,7 @@ test('home form supports keyboard input and has no serious axe findings', async 
   await page.getByLabel('Your Name').focus()
   await page.keyboard.press('Tab')
   await expect(page.getByLabel('Difficulty')).toBeFocused()
-  await expect(page.locator('form').locator('..')).toHaveCSS('opacity','1')
+  await expect(page.locator('main').getByRole('heading', { name: 'WordBingo' })).toBeVisible()
   const { violations } = await new AxeBuilder({ page }).analyze()
   expect(violations.filter(v => ['critical','serious'].includes(v.impact)).map(v => [v.id, v.nodes.map(n => [n.target,n.failureSummary])])).toEqual([])
 })

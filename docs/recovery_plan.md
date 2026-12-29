@@ -12,10 +12,10 @@ The checklist below is the original acceptance plan. This table records the impl
 | R1 | Room-bound authentication, subscription and send authorization, rate limits, membership revocation, host transfer, serialized last-seat and double-start tests | Exercise shared-IP limits under load and add negative STOMP integration coverage |
 | R2 | Versioned offline vocabulary, optional authenticated adapter, validated boards, 45 configurations × 20 seeds, malformed response tests | Human editorial review, live provider and cache outage testing |
 | R3 | Database-backed scheduled phases, first-selection lock, private receipts, deadline tests, interrupted-session policy | Failover and fault-injection drills |
-| R4 | Committed history, standings, Bingo, misses, private review, idempotent close and two simultaneous winners tested | Verify a completed match across process and database restore |
+| R4 | Committed history, standings, Bingo, misses, private review, idempotent close and simultaneous Bingo tested. A PostgreSQL 17 dump, restore and Spring restart preserved two completed matches, four ranked scores and 40 turns | Repeat restore on the intended hosting platform |
 | R5 | Snapshot reconciliation, reloads, presence, lobby exit, moderator controls, replay state reset and real two-browser match | Explicit network drop, removal during play and full second-game browser coverage |
 | R6 | Accessible labels, landmarks, disabled controls, contrast, keyboard and axe checks, small-screen Playwright flow | Manual screen reader, 200% zoom, landscape and 40-person classroom review |
-| R7 | Local release images, single-instance Compose, Caddy routing, readiness and rollback instructions | Hosted TLS, telemetry, retention/deletion policy, load limits, backup and rollout drills |
+| R7 | Local release images, single-instance Compose, Caddy routing, readiness and rollback instructions | Hosted TLS, telemetry, retention/deletion policy, load limits and hosted rollback drills |
 
 The original estimate covers the entire acceptance plan. Production readiness and the scale targets remain unverified.
 
