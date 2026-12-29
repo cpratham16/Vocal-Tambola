@@ -1,0 +1,36 @@
+astute|shrewd|naive|Quick to understand a situation and judge it well.|Her astute analysis saved time.
+benevolent|kindhearted|malevolent|Wishing others well.|A benevolent patron funded the clinic.
+candid|frank|evasive|Speaking openly and honestly.|We had a candid discussion.
+concise|succinct|verbose|Expressing much in few words.|His concise summary filled one page.
+dormant|inactive|active|Temporarily at rest.|The volcano has been dormant for years.
+elated|overjoyed|dejected|Filled with great happiness.|The elated winners danced.
+frugal|thrifty|extravagant|Careful with money or resources.|Her frugal habits reduced waste.
+gregarious|sociable|solitary|Enjoying the company of others.|The gregarious host greeted everyone.
+impartial|neutral|biased|Treating all sides fairly.|The judge remained impartial.
+lucid|clear|confusing|Expressed in an understandable way.|Her lucid lecture helped us.
+meticulous|painstaking|careless|Paying very close attention to detail.|He kept meticulous notes.
+novice|beginner|expert|Someone new to a skill.|Even a novice can use this camera.
+obsolete|outdated|current|No longer in use.|The old format is obsolete.
+opaque|nontransparent|transparent|Blocking the passage of light.|The opaque screen hid the stage.
+placid|tranquil|turbulent|Still and undisturbed.|The placid lake reflected the sky.
+prolific|productive|unproductive|Producing a large amount of work.|The prolific writer published yearly.
+resilient|tough|fragile|Able to recover after difficulty.|The resilient team bounced back.
+sceptical|doubtful|credulous|Inclined to question claims.|I was sceptical about the rumour.
+sporadic|irregular|constant|Occurring at scattered intervals.|Sporadic showers interrupted play.
+tenacious|persistent|yielding|Unwilling to give up.|The tenacious detective kept searching.
+transient|fleeting|permanent|Lasting only a short time.|The pain was transient.
+trivial|insignificant|important|Having little consequence.|We ignored a trivial error.
+ubiquitous|omnipresent|rare|Found almost everywhere.|Phones are ubiquitous today.
+vigilant|watchful|inattentive|Alert to possible danger.|The guard stayed vigilant.
+abate|subside|intensify|To become less severe.|The storm began to abate.
+conceal|hide|expose|To keep something out of sight.|The curtains conceal a doorway.
+deter|discourage|encourage|To discourage a course of action.|Heavy rain may deter visitors.
+elevate|raise|lower|To move something to a higher level.|Elevate the injured leg.
+extol|praise|condemn|To express strong approval.|Critics extol the new play.
+fortify|strengthen|weaken|To make stronger against attack.|They plan to fortify the walls.
+hasten|accelerate|delay|To make something happen sooner.|Warmth can hasten ripening.
+linger|remain|depart|To stay longer than expected.|Guests linger after dinner.
+prohibit|forbid|permit|To formally disallow something.|The rules prohibit smoking.
+reconcile|unite|estrange|To restore friendly relations.|The mediator helped reconcile the neighbours.
+retain|keep|discard|To continue to hold something.|Please retain your receipt.
+squander|waste|conserve|To use resources recklessly.|Do not squander your savings.

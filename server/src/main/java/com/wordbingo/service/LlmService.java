@@ -1,14 +1,16 @@
 package com.wordbingo.service;
 
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.reactive.function.client.WebClient;
 
+import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.*;
 
@@ -16,129 +18,94 @@ import java.util.*;
 @RequiredArgsConstructor
 @Slf4j
 public class LlmService {
-
     private final WebClient.Builder webClientBuilder;
     private final StringRedisTemplate redis;
-    private final ObjectMapper objectMapper;
+    private final ObjectMapper json;
+    @Value("${app.mcp.url}") private String url;
+    @Value("${BANK_TOKEN:}") private String token;
+    @Value("${BANK_CACHE:false}") private boolean cache;
 
-    @Value("${app.mcp.url}")
-    private String mcpUrl;
-
-    // ─── Records ───────────────────────────────────────────────────────────────
     public record Question(int round, String clueType, String clueWord, String answer,
-            String definition, String example) {
-    }
+                           String definition, String example) {}
+    public record WordBank(List<Question> questions, List<String> distractors) {}
+    private record Response(WordBank content) {}
 
-    public record WordBank(List<Question> questions, List<String> distractors) {
-    }
-
-    // ─── Redis cache TTL ───────────────────────────────────────────────────────
-    private static final Duration CACHE_TTL = Duration.ofHours(1);
-
-    public WordBank generateWordBank(String difficulty, int questionCount, String questionType) {
-        String cacheKey = "wbank:" + difficulty + ":" + questionCount + ":" + questionType;
+    public WordBank generateWordBank(String difficulty, int count, String type) {
+        if (token.isBlank()) return offline(difficulty, count, type, new Random());
+        String key = "wbank:v2:" + difficulty + ":" + count + ":" + type;
+        if (cache) {
+            try {
+                var saved = redis.opsForValue().get(key);
+                if (saved != null) return validate(json.readValue(saved, WordBank.class), count, type);
+            } catch (Exception ignored) { log.warn("Ignoring unavailable or invalid word cache"); }
+        }
+        WordBank bank;
         try {
-            String cached = redis.opsForValue().get(cacheKey);
-            if (cached != null) {
-                log.info("[LLM] Cache hit for {}", cacheKey);
-                return objectMapper.readValue(cached, WordBank.class);
+            var types = type.equals("MIXED") ? List.of("SYNONYM", "ANTONYM") : List.of(type);
+            var input = Map.of("difficulty", difficulty, "question_types", types, "question_count", count,
+                    "grid_size", GridPolicy.forCount(count).size());
+            var result = webClientBuilder.clone().baseUrl(url).build().post().uri("/call")
+                    .headers(h -> h.setBearerAuth(token))
+                    .bodyValue(Map.of("tool", "generate_word_bank", "input", input))
+                    .retrieve().bodyToMono(Response.class).block(Duration.ofSeconds(12));
+            bank = validate(Objects.requireNonNull(result).content(), count, type);
+        } catch (RuntimeException ignored) {
+            log.warn("Using offline vocabulary after generation failed validation or timed out");
+            return offline(difficulty, count, type, new Random());
+        }
+        if (cache) {
+            try { redis.opsForValue().set(key, json.writeValueAsString(bank), Duration.ofHours(1)); }
+            catch (Exception ignored) { log.warn("Could not cache validated bank"); }
+        }
+        return bank;
+    }
+
+    public static WordBank offline(String difficulty, int count, String type, Random random) {
+        if (!Set.of("EASY","MEDIUM","HARD").contains(difficulty)) throw new IllegalArgumentException();
+        var file = new ClassPathResource("banks/v1/" + difficulty + ".txt");
+        try (var in = new BufferedReader(new InputStreamReader(file.getInputStream(), StandardCharsets.UTF_8))) {
+            var entries = new ArrayList<>(in.lines().map(line -> line.split("\\|")).toList());
+            Collections.shuffle(entries, random);
+            List<Question> questions = new ArrayList<>();
+            List<String> distractors = new ArrayList<>();
+            for (int i = 0; i < GridPolicy.forCount(count).size(); i++) {
+                var row = entries.get(i);
+                if (i >= count) distractors.add(row[0]);
+                else {
+                    String mode = type.equals("MIXED") ? (i % 2 == 0 ? "SYNONYM" : "ANTONYM") : type;
+                    questions.add(new Question(i+1, mode, row[mode.equals("SYNONYM") ? 1 : 2], row[0], row[3], row[4]));
+                }
             }
-        } catch (Exception e) {
-            log.warn("[LLM] Cache read failed: {}", e.getMessage());
-        }
-
-        try {
-            WordBank wordBank = callMcpServer(difficulty, questionCount, questionType);
-            redis.opsForValue().set(cacheKey, objectMapper.writeValueAsString(wordBank), CACHE_TTL);
-            return wordBank;
-        } catch (Exception e) {
-            log.error("[LLM] MCP call failed, using fallback: {}", e.getMessage());
-            return getFallbackWordBank(difficulty, questionCount);
-        }
+            return validate(new WordBank(questions, distractors), count, type);
+        } catch (IOException e) { throw new UncheckedIOException(e); }
     }
 
-    private WordBank callMcpServer(String difficulty, int questionCount, String questionType) {
-        WebClient client = webClientBuilder.baseUrl(mcpUrl).build();
-        var request = Map.of(
-                "tool", "generate_word_bank",
-                "input", Map.of(
-                        "difficulty", difficulty.toLowerCase(),
-                        "question_count", questionCount,
-                        "question_types",
-                        questionType.equals("MIXED") ? List.of("synonym", "antonym")
-                                : List.of(questionType.toLowerCase()),
-                        "grid_size", gridSize(difficulty, questionCount)));
-        String response = client.post()
-                .uri("/call")
-                .bodyValue(request)
-                .retrieve()
-                .bodyToMono(String.class)
-                .block(Duration.ofSeconds(30));
-
-        try {
-            var result = objectMapper.readValue(response, new TypeReference<Map<String, Object>>() {
-            });
-            return parseWordBankFromMcpResponse(result);
-        } catch (Exception e) {
-            throw new RuntimeException("Failed to parse MCP response", e);
+    public static WordBank validate(WordBank bank, int count, String type) {
+        var words = new HashSet<String>();
+        var clues = new HashSet<String>();
+        var modes = new HashSet<String>();
+        if (bank.questions().size() != count || bank.distractors().size() != GridPolicy.forCount(count).size() - count)
+            throw new IllegalArgumentException("Wrong size");
+        for (int i = 0; i < count; i++) {
+            var q = bank.questions().get(i);
+            if (q.round() != i+1 || !Set.of("SYNONYM", "ANTONYM").contains(q.clueType())
+                    || !(type.equals("MIXED") || type.equals(q.clueType()))
+                    || !clues.add(q.clueWord().toLowerCase(Locale.ROOT))
+                    || !q.clueWord().matches("[A-Za-z][A-Za-z '-]{0,49}")
+                    || q.definition().isBlank() || q.example().isBlank()
+                    || q.definition().length() > 300 || q.example().length() > 300)
+                throw new IllegalArgumentException("Invalid question");
+            modes.add(q.clueType());
+            addWord(words, q.answer());
         }
+        bank.distractors().forEach(w -> addWord(words, w));
+        if (!Collections.disjoint(words, clues) || (type.equals("MIXED") && modes.size() < 2))
+            throw new IllegalArgumentException("Ambiguous bank");
+        return bank;
     }
 
-    @SuppressWarnings("unchecked")
-    private WordBank parseWordBankFromMcpResponse(Map<String, Object> result) throws Exception {
-        var content = (Map<String, Object>) result.get("content");
-        String json = objectMapper.writeValueAsString(content);
-        return objectMapper.readValue(json, WordBank.class);
-    }
-
-    private WordBank getFallbackWordBank(String difficulty, int questionCount) {
-        // Minimal hardcoded fallback
-        List<Question> questions = new ArrayList<>();
-        List<String[]> bankData = List.of(
-                new String[] { "SYNONYM", "Happy", "Jovial", "Cheerful and friendly.", "She was in a jovial mood." },
-                new String[] { "ANTONYM", "Happy", "Sullen", "Morose and unfriendly.", "He gave a sullen reply." },
-                new String[] { "SYNONYM", "Big", "Colossal", "Extremely large.", "A colossal statue stood there." },
-                new String[] { "ANTONYM", "Fast", "Sluggish", "Moving slowly.", "Progress was sluggish." },
-                new String[] { "SYNONYM", "Smart", "Astute", "Clever and perceptive.", "She was an astute observer." },
-                new String[] { "ANTONYM", "Brave", "Timid", "Lacking confidence.", "He was too timid to speak." },
-                new String[] { "SYNONYM", "Tired", "Weary", "Exhausted.", "She felt weary after work." },
-                new String[] { "ANTONYM", "Kind", "Callous", "Insensitive to others.", "A callous remark." },
-                new String[] { "SYNONYM", "Angry", "Irate", "Extremely angry.", "The irate customer complained." },
-                new String[] { "ANTONYM", "Noisy", "Hushed", "Quiet and subdued.", "A hushed library." },
-                new String[] { "SYNONYM", "Old", "Ancient", "Very old.", "An ancient artifact." },
-                new String[] { "ANTONYM", "Simple", "Complex", "Not easy to understand.", "A complex problem." },
-                new String[] { "SYNONYM", "Poor", "Destitute", "In extreme poverty.", "A destitute family." },
-                new String[] { "ANTONYM", "Light", "Ponderous", "Heavy and unwieldy.", "A ponderous load." },
-                new String[] { "SYNONYM", "Calm", "Serene", "Peaceful and untroubled.", "A serene landscape." },
-                new String[] { "ANTONYM", "Clear", "Murky", "Dark and dirty.", "Murky water." },
-                new String[] { "SYNONYM", "Evil", "Wicked", "Morally wrong.", "A wicked plan." },
-                new String[] { "ANTONYM", "Dull", "Vivid", "Intensely bright.", "Vivid colours." },
-                new String[] { "SYNONYM", "Strange", "Peculiar", "Unusual and puzzling.", "A peculiar smell." },
-                new String[] { "ANTONYM", "Rigid", "Flexible", "Able to bend.", "A flexible approach." },
-                new String[] { "SYNONYM", "Quick", "Swift", "Moving at speed.", "A swift runner." },
-                new String[] { "ANTONYM", "Loud", "Muted", "Quiet and low.", "A muted response." },
-                new String[] { "SYNONYM", "Hate", "Detest", "To feel strong dislike.", "She detests dishonesty." },
-                new String[] { "ANTONYM", "Wet", "Parched", "Extremely dry.", "Parched earth." },
-                new String[] { "SYNONYM", "Begin", "Commence", "To start.", "The lecture will commence soon." },
-                new String[] { "ANTONYM", "Agree", "Dissent", "To disagree.", "He chose to dissent." },
-                new String[] { "SYNONYM", "Help", "Assist", "To give support.", "She assisted the teacher." },
-                new String[] { "ANTONYM", "Honest", "Deceitful", "Misleading others.", "A deceitful person." },
-                new String[] { "SYNONYM", "Small", "Petite", "Attractively small.", "A petite figure." },
-                new String[] { "ANTONYM", "Hot", "Frigid", "Intensely cold.", "A frigid winter." });
-        for (int i = 0; i < Math.min(questionCount, bankData.size()); i++) {
-            var d = bankData.get(i);
-            questions.add(new Question(i + 1, d[0], d[1], d[2], d[3], d[4]));
-        }
-        List<String> distractors = List.of("Pensive", "Morose", "Gloomy", "Radiant", "Stoic",
-                "Austere", "Cryptic", "Languid", "Sombre", "Terse");
-        return new WordBank(questions, distractors);
-    }
-
-    private int gridSize(String difficulty, int questionCount) {
-        return switch (difficulty.toUpperCase()) {
-            case "EASY" -> 20;
-            case "HARD" -> 36;
-            default -> 30;
-        };
+    private static void addWord(Set<String> words, String word) {
+        if (!word.matches("[A-Za-z][A-Za-z'-]{0,29}") || !words.add(word.toLowerCase(Locale.ROOT)))
+            throw new IllegalArgumentException("Duplicate or invalid cell");
     }
 }

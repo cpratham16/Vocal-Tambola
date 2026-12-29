@@ -1,0 +1,36 @@
+ancient|age-old|modern|Dating from a very distant past.|We toured an ancient temple.
+fragile|delicate|sturdy|Easily damaged or broken.|The fragile vase cracked.
+generous|giving|stingy|Ready to share freely.|A generous donor paid the fees.
+scarce|rare|abundant|Available in very small quantities.|Fresh food became scarce.
+calm|peaceful|agitated|Free from disturbance.|The sea was calm at dusk.
+honest|truthful|deceitful|Speaking the truth.|We need an honest reply.
+expand|enlarge|shrink|To increase in size.|Warm air makes the balloon expand.
+diligent|hardworking|lazy|Putting steady effort into a task.|A diligent editor checks every fact.
+gloomy|cheerless|joyful|Showing little hope or happiness.|The news left us gloomy.
+swift|rapid|sluggish|Moving with great speed.|A swift current swept us along.
+vivid|bright|dull|Producing an intense impression of colour.|She wore a vivid red scarf.
+clear|unambiguous|vague|Easy to understand.|The guide gave clear directions.
+fierce|ferocious|gentle|Showing intense aggression.|A fierce guard dog barked.
+nimble|agile|clumsy|Able to move with ease and control.|His nimble fingers tied the knot.
+prosper|thrive|decline|To grow successfully.|Small shops prosper here.
+accept|receive|reject|To agree to take something offered.|Please accept this gift.
+arrive|get there|depart|To get to a destination.|We arrive at noon.
+assist|help|hinder|To make a task easier for someone.|Volunteers assist the runners.
+approve|endorse|oppose|To express support for a proposal.|I approve of this proposal.
+borrow|take on loan|lend|To obtain something for temporary use.|May I borrow your pen?
+create|make|destroy|To bring something into existence.|Artists create new worlds.
+defend|protect|attack|To keep safe from harm.|The walls defend the town.
+frequent|regular|occasional|Happening often.|Fog is frequent here.
+humble|modest|arrogant|Having a low estimate of one's importance.|The champion stayed humble.
+major|important|minor|Having great significance.|The discovery was a major event.
+permanent|lasting|temporary|Intended to continue indefinitely.|They found a permanent home.
+polite|courteous|rude|Showing good manners.|A polite child thanked the driver.
+precious|valuable|worthless|Of great worth.|The museum displays precious gems.
+private|personal|public|Restricted to particular people.|This is a private meeting.
+remote|distant|nearby|Far away from other places.|A remote village lay ahead.
+rigid|stiff|flexible|Resisting bending.|The rigid frame held its shape.
+risk|danger|safety|A possibility of harm.|Ice increases the risk of falls.
+silent|soundless|noisy|Making no sound.|The hall fell silent.
+smooth|even|rough|Having no bumps.|The stone felt smooth.
+victory|triumph|defeat|Success in a contest.|The team celebrated its victory.
+visible|noticeable|hidden|Able to be seen.|The trail was visible from above.

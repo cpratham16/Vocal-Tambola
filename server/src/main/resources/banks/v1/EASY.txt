@@ -1,0 +1,36 @@
+happy|joyful|sad|Feeling pleasure or delight.|The good news made us happy.
+large|big|small|Taking up a lot of space.|A large box filled the cart.
+quick|fast|slow|Moving at high speed.|The quick rabbit escaped.
+quiet|silent|noisy|Making very little sound.|The library was quiet.
+bright|shining|dim|Giving off plenty of light.|A bright star appeared.
+clean|spotless|dirty|Free from dirt.|We put clean sheets on the bed.
+kind|caring|cruel|Showing care for others.|A kind neighbour helped us.
+strong|powerful|weak|Able to exert a lot of force.|A strong wind shook the trees.
+easy|simple|difficult|Requiring little effort.|The puzzle was easy.
+cold|chilly|hot|Having a low temperature.|The water felt cold.
+brave|bold|cowardly|Willing to face danger.|The brave crew entered the storm.
+wet|damp|dry|Covered in moisture.|My boots were wet after the walk.
+near|nearby|far|A short distance away.|We sat near the stage.
+begin|start|finish|To take the first step in an activity.|We begin class at nine.
+buy|purchase|sell|To get something by paying for it.|I will buy a ticket.
+rich|wealthy|poor|Having plenty of money.|The rich merchant owned ten ships.
+safe|secure|dangerous|Protected from harm.|The birds found a safe nest.
+empty|vacant|full|Containing nothing.|The basket was empty.
+thin|slim|thick|Having little width or depth.|A thin line divided the page.
+love|adore|hate|To feel deep affection for.|I love my family.
+laugh|chuckle|cry|To make sounds of amusement.|His jokes make me laugh.
+pretty|beautiful|ugly|Pleasant to look at.|A pretty flower grew there.
+right|correct|wrong|Free from mistakes.|You chose the right answer.
+push|shove|pull|To move something away by force.|Push the door to open it.
+lift|raise|lower|To move something upward.|Lift the lid carefully.
+hard|solid|soft|Firm to the touch.|A hard shell protects the nut.
+true|real|false|In agreement with facts.|The story turned out to be true.
+late|delayed|early|After the expected time.|The train was late.
+wide|broad|narrow|Extending a long way across.|We crossed a wide river.
+hide|cover|reveal|To put out of sight.|Clouds hide the moon.
+rest|relax|work|To stop activity to regain energy.|We rest after lunch.
+give|offer|take|To hand something to another person.|Please give me the book.
+old|aged|young|Having lived many years.|The old oak still grows.
+high|tall|low|Far above the ground.|The kite flew high.
+win|triumph|lose|To succeed in a contest.|Our team hopes to win.
+shut|close|open|To close an entrance.|Please shut the gate.

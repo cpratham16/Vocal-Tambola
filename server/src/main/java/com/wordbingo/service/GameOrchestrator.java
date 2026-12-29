@@ -42,24 +42,9 @@ public class GameOrchestrator {
                     room.getDifficulty(), room.getQuestionCount(), room.getQuestionType());
 
             // 2. Build grid
-            int[] gridDims = gridDimensions(room.getDifficulty(), room.getQuestionCount());
-            int rows = gridDims[0], cols = gridDims[1];
-            List<String> allWords = new ArrayList<>();
-            for (var q : wordBank.questions())
-                allWords.add(q.answer());
-            allWords.addAll(wordBank.distractors());
-            Collections.shuffle(allWords);
-            // Trim/pad to fill grid
-            int cells = rows * cols;
-            while (allWords.size() < cells)
-                allWords.add("---");
-            allWords = allWords.subList(0, cells);
-
-            // Reshape into 2D grid
-            List<List<String>> grid2d = new ArrayList<>();
-            for (int r = 0; r < rows; r++) {
-                grid2d.add(new ArrayList<>(allWords.subList(r * cols, r * cols + cols)));
-            }
+            var policy = GridPolicy.forCount(room.getQuestionCount());
+            int rows = policy.rows(), cols = policy.cols();
+            List<List<String>> grid2d = policy.build(wordBank, new Random());
 
             // 3. Persist game session
             String gridJson = objectMapper.writeValueAsString(grid2d);
@@ -154,14 +139,6 @@ public class GameOrchestrator {
         if (state == null)
             return;
         state.recordResponse(playerId, selectedWord, answeredAt);
-    }
-
-    private int[] gridDimensions(String difficulty, int questionCount) {
-        return switch (difficulty.toUpperCase()) {
-            case "EASY" -> new int[] { 4, 5 };
-            case "HARD" -> new int[] { 6, 6 };
-            default -> new int[] { 5, 6 }; // MEDIUM
-        };
     }
 
     // ─── Inner record: GameState ───────────────────────────────────────────────
