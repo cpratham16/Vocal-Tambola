@@ -61,8 +61,12 @@ public class RoomController {
             Authentication auth) {
         UUID requesterId = UUID.fromString(auth.getName());
         var room = roomService.markGameStarted(code.toUpperCase(java.util.Locale.ROOT), requesterId);
-        // Asynchronously initialize game (LLM + grid + broadcast)
-        gameOrchestrator.initializeGame(room);
-        return ResponseEntity.ok(Map.of("message", "Game starting"));
+        try {
+            gameOrchestrator.initializeGame(room);
+        } catch (org.springframework.core.task.TaskRejectedException ex) {
+            gameOrchestrator.fail(room);
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "BUSY");
+        }
+        return ResponseEntity.accepted().body(Map.of("attemptId", room.getAttemptId()));
     }
 }

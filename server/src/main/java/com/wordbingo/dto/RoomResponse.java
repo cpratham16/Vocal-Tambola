@@ -9,6 +9,8 @@ import java.util.List;
 public class RoomResponse {
     private String roomCode;
     private String status;
+    private String failure;
+    private String sessionId;
     private String difficulty;
     private int questionCount;
     private int timePerQuestion;

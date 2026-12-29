@@ -21,6 +21,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 @EnabledIfEnvironmentVariable(named = "RUN_DB_TESTS", matches = "true")
 class RoomIntegrationTest {
     @Autowired TestRestTemplate http;
+    @Autowired com.wordbingo.service.GameOrchestrator games;
+    @Autowired com.wordbingo.service.GameStore store;
+    @Autowired com.wordbingo.service.RoomService rooms;
+    @Autowired org.springframework.transaction.support.TransactionTemplate transactions;
+    @Autowired MutableClock clock;
+
+    @org.springframework.boot.test.context.TestConfiguration
+    static class TestClockConfig {
+        @org.springframework.context.annotation.Bean @org.springframework.context.annotation.Primary
+        MutableClock clock() { return new MutableClock(); }
+    }
+    static class MutableClock extends java.time.Clock {
+        volatile long now = System.currentTimeMillis();
+        public java.time.ZoneId getZone() { return java.time.ZoneOffset.UTC; }
+        public java.time.Clock withZone(java.time.ZoneId zone) { return java.time.Clock.fixed(instant(), zone); }
+        public java.time.Instant instant() { return java.time.Instant.ofEpochMilli(now); }
+    }
     @Autowired JdbcTemplate db;
     @LocalServerPort int port;
 
@@ -50,6 +67,75 @@ class RoomIntegrationTest {
         assertThat(http.exchange(path + "/players/" + guest.get("playerId"), HttpMethod.DELETE,
                 bearer(host), String.class).getStatusCode().value()).isEqualTo(204);
         assertThat(http.exchange(path, HttpMethod.GET, bearer(guest), String.class).getStatusCode().value()).isEqualTo(403);
+    }
+
+    @Test void savesEveryRoundAndRestoresResults() {
+        var host = create();
+        String code = host.get("roomCode").toString();
+        var hostId = java.util.UUID.fromString(host.get("playerId").toString());
+        var guest = http.postForObject("/api/rooms/" + code + "/join", Map.of("displayName","Silent"), Map.class);
+        var room = rooms.markGameStarted(code, hostId);
+        var bank = com.wordbingo.service.LlmService.offline("HARD",10,"SYNONYM",new java.util.Random(42));
+        var grid = com.wordbingo.service.GridPolicy.forCount(10).build(bank,new java.util.Random(12));
+        transactions.executeWithoutResult(t -> store.begin(room,grid,bank,clock.now+5000));
+        String path = "/api/game/" + code;
+        assertThat(http.exchange(path+"/results",HttpMethod.GET,bearer(host),String.class).getStatusCode().value()).isEqualTo(409);
+        for (int i=1;i<=10;i++) {
+            clock.now = store.get(code,false).deadline();
+            games.advance(code);
+            var game = store.get(code,false);
+            assertThat(game.round()).isEqualTo(i);
+            if (i==1 || i==3) {
+                var cmd = new com.wordbingo.service.GameOrchestrator.Answer(game.id(),i,
+                        game.cells().indexOf(bank.questions().get(i-1).answer()),java.util.UUID.randomUUID());
+                assertThat(games.receiveAnswer(code,hostId,cmd).accepted()).isTrue();
+                assertThat(games.receiveAnswer(code,hostId,cmd).accepted()).isTrue();
+                assertThat(games.receiveAnswer(code,hostId,new com.wordbingo.service.GameOrchestrator.Answer(
+                        game.id(),i,0,java.util.UUID.randomUUID())).accepted()).isFalse();
+                var state = http.exchange(path+"/state",HttpMethod.GET,bearer(guest),String.class).getBody();
+                assertThat(state).doesNotContain("myCell","correctAnswer","definition","totalScore");
+            }
+            clock.now = game.deadline();
+            games.advance(code);
+        }
+        games.advance(code);
+        var id = room.getAttemptId();
+        assertThat(db.queryForObject("select count(*) from player_responses where session_id=?",Integer.class,id)).isEqualTo(20);
+        assertThat(db.queryForObject("select count(*) from player_scores where session_id=?",Integer.class,id)).isEqualTo(2);
+        assertThat(db.queryForObject("select count(*) from rooms r join game_sessions g on g.id=r.attempt_id where g.id=? and g.current_round=10 and r.status='FINISHED' and r.ended_at is not null and g.ended_at is not null",Integer.class,id)).isEqualTo(1);
+        String results = http.exchange(path+"/results",HttpMethod.GET,bearer(host),String.class).getBody();
+        assertThat(results).contains("\"correctCount\":2","\"maxStreak\":1","\"totalScore\":320","Silent","definition");
+        assertThat(http.exchange(path+"/results",HttpMethod.GET,bearer(guest),String.class).getBody())
+                .contains("\"selectedWord\":null").doesNotContain("\"correct\":true");
+    }
+
+    @Test void sameRoundBingoGoesToFirstReceiptOnce() {
+        var host = create();
+        String code = host.get("roomCode").toString();
+        var guest = http.postForObject("/api/rooms/" + code + "/join", Map.of("displayName","Guest"), Map.class);
+        var first = java.util.UUID.fromString(guest.get("playerId").toString());
+        var second = java.util.UUID.fromString(host.get("playerId").toString());
+        var room = rooms.markGameStarted(code,second);
+        var bank = com.wordbingo.service.LlmService.offline("EASY",10,"MIXED",new java.util.Random(42));
+        var grid = com.wordbingo.service.GridPolicy.forCount(10).build(bank,new java.util.Random(7));
+        transactions.executeWithoutResult(t -> store.begin(room,grid,bank,clock.now+5000));
+        for (int i=1;i<=10;i++) {
+            clock.now = store.get(code,false).deadline();
+            games.advance(code);
+            var game = store.get(code,false);
+            for (var pid : java.util.List.of(first,second)) {
+                var cmd = new com.wordbingo.service.GameOrchestrator.Answer(game.id(),i,
+                        game.cells().indexOf(bank.questions().get(i-1).answer()),java.util.UUID.randomUUID());
+                assertThat(games.receiveAnswer(code,pid,cmd).accepted()).isTrue();
+            }
+            clock.now = game.deadline();
+            games.advance(code);
+        }
+        games.advance(code);
+        assertThat(db.queryForList("select bingo_bonus from player_scores where session_id=? order by rank",
+                Integer.class,room.getAttemptId())).containsExactly(200,0);
+        assertThat(db.queryForObject("select player_id from player_scores where session_id=? and rank=1",
+                java.util.UUID.class,room.getAttemptId())).isEqualTo(first);
     }
 
     @Test void receivesJoinOnRealSubscription() throws Exception {

@@ -1,236 +1,146 @@
 package com.wordbingo.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wordbingo.entity.Room;
-import com.wordbingo.entity.GameSession;
-import com.wordbingo.repository.GameSessionRepository;
-import com.wordbingo.repository.PlayerRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
-import org.springframework.scheduling.annotation.Async;
+import org.springframework.scheduling.annotation.*;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.Instant;
+import java.time.Clock;
 import java.util.*;
-import java.util.concurrent.*;
 
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class GameOrchestrator {
-
-    private final LlmService llmService;
-    private final ScoringEngine scoringEngine;
-    private final GameSessionRepository sessionRepo;
-    private final PlayerRepository playerRepo;
+    private final LlmService banks;
+    private final ScoringEngine scores;
+    private final GameStore store;
+    private final JdbcTemplate db;
+    private final TransactionTemplate tx;
     private final SimpMessagingTemplate broker;
-    private final ObjectMapper objectMapper;
+    private final Clock clock;
+    private volatile boolean ready;
 
-    // In-memory game state (per room code)
-    private final Map<String, GameState> activeGames = new ConcurrentHashMap<>();
-    private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(10);
+    // Single-instance policy. Never silently continue a round across process failure.
+    @EventListener(ApplicationReadyEvent.class)
+    public void recover() {
+        tx.executeWithoutResult(t -> {
+            db.update("update game_sessions set phase='ABORTED',ended_at=now() where ended_at is null");
+            db.update("""
+                update rooms set status='LOBBY', attempt_id=null,started_at=null,failure='INTERRUPTED'
+                where status in ('ACTIVE','PREPARING')
+                """);
+        });
+        ready = true;
+    }
 
-    @Async
+    @Async("preparationExecutor")
     public void initializeGame(Room room) {
         try {
-            String code = room.getCode();
-            log.info("[Game] Initializing game for room {}", code);
-
-            // 1. Generate word bank via LLM
-            LlmService.WordBank wordBank = llmService.generateWordBank(
-                    room.getDifficulty(), room.getQuestionCount(), room.getQuestionType());
-
-            // 2. Build grid
-            var policy = GridPolicy.forCount(room.getQuestionCount());
-            int rows = policy.rows(), cols = policy.cols();
-            List<List<String>> grid2d = policy.build(wordBank, new Random());
-
-            // 3. Persist game session
-            String gridJson = objectMapper.writeValueAsString(grid2d);
-            String questionsJson = objectMapper.writeValueAsString(wordBank.questions());
-
-            GameSession session = GameSession.builder()
-                    .room(room)
-                    .grid(gridJson)
-                    .questions(questionsJson)
-                    .gridRows((short) rows)
-                    .gridCols((short) cols)
-                    .startedAt(Instant.now())
-                    .build();
-            session = sessionRepo.save(session);
-
-            // 4. Set up in-memory game state
-            GameState state = new GameState(session.getId(), code, wordBank.questions(), room.getTimePerQuestion());
-            activeGames.put(code, state);
-
-            // 5. Broadcast GAME_STARTING
-            Map<String, Object> startMsg = Map.of(
-                    "event", "GAME_STARTING",
-                    "sessionId", session.getId().toString(),
-                    "grid", grid2d,
-                    "gridRows", rows,
-                    "gridCols", cols,
-                    "totalRounds", wordBank.questions().size(),
-                    "countdownSec", 5);
-            broker.convertAndSend("/topic/game/" + code, startMsg);
-
-            // 6. Wait 5 sec, then run rounds
-            Thread.sleep(5000);
-            runRounds(code, room.getTimePerQuestion());
-
-        } catch (Exception e) {
-            log.error("[Game] Error initializing game for room {}: {}", room.getCode(), e.getMessage(), e);
+            var bank = banks.generateWordBank(room.getDifficulty(), room.getQuestionCount(), room.getQuestionType());
+            var grid = GridPolicy.forCount(room.getQuestionCount()).build(bank, new Random());
+            tx.executeWithoutResult(t -> store.begin(room, grid, bank, clock.millis() + 5000));
+            notifyRoom(room.getCode(), "GAME_STARTING", room.getAttemptId(), 1);
+        } catch (RuntimeException e) {
+            log.warn("Game preparation failed ({})", e.getClass().getSimpleName());
+            fail(room);
         }
     }
 
-    private void runRounds(String code, int timeSec) throws InterruptedException {
-        GameState state = activeGames.get(code);
-        if (state == null)
-            return;
+    public void fail(Room room) {
+        if (db.update("""
+            update rooms set status='LOBBY',attempt_id=null,failure='PREPARATION_FAILED',started_at=null
+            where attempt_id=? and status='PREPARING'
+            """, room.getAttemptId()) == 1)
+            notifyRoom(room.getCode(), "PREPARATION_FAILED", room.getAttemptId(), 0);
+    }
 
-        for (int round = 1; round <= state.questions().size(); round++) {
-            var q = state.questions().get(round - 1);
-            state.setCurrentRound(round);
-            state.clearResponses();
+    private void notifyRoom(String code, String event, UUID id, long version) {
+        broker.convertAndSend("/topic/game/" + code, Map.of("event",event,"sessionId",id,"revision",version));
+    }
 
-            // Broadcast QUESTION_START
-            broker.convertAndSend("/topic/game/" + code, Map.of(
-                    "event", "QUESTION_START",
-                    "round", round,
-                    "clueType", q.clueType(),
-                    "clueWord", q.clueWord(),
-                    "totalSec", timeSec));
+    @Scheduled(fixedDelay = 100)
+    public void tick() {
+        if (!ready) return;
+        var due = db.queryForList("""
+            select r.code from game_sessions g join rooms r on r.attempt_id=g.id
+            where g.ended_at is null and g.deadline_ms<=?
+            """, String.class, clock.millis());
+        for (String code : due) {
+            try { advance(code); }
+            catch (RuntimeException ex) { log.error("Round transition failed ({})",ex.getClass().getSimpleName()); }
+        }
+    }
 
-            // Tick every second
-            for (int rem = timeSec; rem >= 0; rem--) {
-                broker.convertAndSend("/topic/game/" + code, Map.of(
-                        "event", "TIMER_TICK",
-                        "round", round,
-                        "remaining", rem));
-                if (rem > 0)
-                    Thread.sleep(1000);
+    @Scheduled(fixedDelay = 10000)
+    public void expirePreparation() {
+        db.update("""
+            update rooms set status='LOBBY',attempt_id=null,failure='PREPARATION_FAILED',started_at=null
+            where status='PREPARING' and started_at < now() - interval '45 seconds'
+            """);
+    }
+
+    public void advance(String code) {
+        tx.executeWithoutResult(t -> {
+            var game = store.get(code,true);
+            long now = clock.millis();
+            if (now < game.deadline() || Set.of("GAME_END","ABORTED").contains(game.phase())) return;
+            boolean closing = "ROUND_ACTIVE".equals(game.phase());
+            boolean finished = closing && game.round() == game.questions().size();
+            if (closing) scores.close(game, finished);
+            String next = finished ? "GAME_END" : closing ? "ROUND_END" : "ROUND_ACTIVE";
+            long deadline = finished ? 0 : clock.millis() + (closing ? 2000 : game.seconds() * 1000L);
+            db.update("""
+                update game_sessions set phase=?,current_round=?,deadline_ms=?,revision=revision+1,
+                    ended_at=case when ? then now() end where id=?
+                """,next,game.round() + (closing ? 0 : 1),deadline,finished,game.id());
+            if (finished) db.update("""
+                update rooms set status='FINISHED',ended_at=now(),expires_at=now()+interval '2 hours'
+                where attempt_id=?
+                """,game.id());
+            RoomService.afterCommit(() -> notifyRoom(code,next,game.id(),game.revision()+1));
+        });
+    }
+
+    public record Answer(UUID sessionId, int round, int cellIndex, UUID commandId) {}
+    public record Receipt(UUID commandId, boolean accepted, String reason) {}
+
+    public Receipt receiveAnswer(String code, UUID player, Answer command) {
+        return tx.execute(t -> {
+            var game = store.get(code,true);
+            UUID id = command.commandId();
+            if (id == null || !game.id().equals(command.sessionId()) ||
+                !Boolean.TRUE.equals(db.queryForObject("""
+                    select exists(select 1 from player_scores s join players p on p.id=s.player_id
+                    where s.session_id=? and s.player_id=? and not p.is_kicked)
+                    """,Boolean.class,game.id(),player)))
+                return new Receipt(id,false,"INVALID_SESSION");
+            var previous = db.queryForList("""
+                select round_index,cell_index from player_responses where session_id=? and player_id=? and command_id=?
+                """,game.id(),player,id);
+            if (!previous.isEmpty()) {
+                var row = previous.get(0);
+                boolean same = ((Number)row.get("round_index")).intValue() == command.round()
+                        && ((Number)row.get("cell_index")).intValue() == command.cellIndex();
+                return new Receipt(id,same,same ? "ACCEPTED" : "COMMAND_CONFLICT");
             }
-
-            // Evaluate responses
-            Map<String, Object> roundResult = scoringEngine.evaluateRound(state, q);
-            broker.convertAndSend("/topic/game/" + code, roundResult);
-
-            // 5-second countdown between rounds
-            if (round < state.questions().size()) {
-                for (int nextIn = 5; nextIn >= 1; nextIn--) {
-                    broker.convertAndSend("/topic/game/" + code, Map.of(
-                            "event", "NEXT_ROUND_COUNTDOWN",
-                            "round", round,
-                            "nextRoundIn", nextIn));
-                    Thread.sleep(1000);
-                }
-            }
-        }
-
-        // GAME_END
-        Map<String, Object> endPayload = scoringEngine.buildGameEnd(state);
-        broker.convertAndSend("/topic/game/" + code, endPayload);
-        activeGames.remove(code);
-    }
-
-    public void receiveAnswer(String code, String playerId, String selectedWord, long answeredAt) {
-        GameState state = activeGames.get(code);
-        if (state == null)
-            return;
-        state.recordResponse(playerId, selectedWord, answeredAt);
-    }
-
-    // ─── Inner record: GameState ───────────────────────────────────────────────
-    public static class GameState {
-        private final java.util.UUID sessionId;
-        private final String roomCode;
-        private final List<LlmService.Question> questions;
-        private final int timeSec;
-        private int currentRound = 0;
-        // playerId → { word, answeredAt }
-        private final Map<String, PlayerAnswer> responses = new ConcurrentHashMap<>();
-        // playerId → running score
-        private final Map<String, Integer> scores = new ConcurrentHashMap<>();
-        // playerId → streak
-        private final Map<String, Integer> streaks = new ConcurrentHashMap<>();
-        // first bingo winner
-        private String bingoWinner = null;
-        // playerId → set of grid indices correctly marked
-        private final Map<String, Set<Integer>> correctMarks = new ConcurrentHashMap<>();
-
-        public GameState(java.util.UUID sessionId, String roomCode,
-                List<LlmService.Question> questions, int timeSec) {
-            this.sessionId = sessionId;
-            this.roomCode = roomCode;
-            this.questions = questions;
-            this.timeSec = timeSec;
-        }
-
-        public void setCurrentRound(int r) {
-            this.currentRound = r;
-        }
-
-        public void clearResponses() {
-            responses.clear();
-        }
-
-        public void recordResponse(String pid, String word, long ts) {
-            responses.compute(pid, (key, existing) -> {
-                if (existing == null) {
-                    return new PlayerAnswer(word, ts);
-                }
-                // Allow changing selected option in the same round while preserving
-                // earliest response time for fair time-bonus scoring.
-                return new PlayerAnswer(word, Math.min(existing.answeredAtMs(), ts));
-            });
-        }
-
-        public java.util.UUID getSessionId() {
-            return sessionId;
-        }
-
-        public String getRoomCode() {
-            return roomCode;
-        }
-
-        public List<LlmService.Question> questions() {
-            return questions;
-        }
-
-        public int getCurrentRound() {
-            return currentRound;
-        }
-
-        public int getTimeSec() {
-            return timeSec;
-        }
-
-        public Map<String, PlayerAnswer> getResponses() {
-            return responses;
-        }
-
-        public Map<String, Integer> getScores() {
-            return scores;
-        }
-
-        public Map<String, Integer> getStreaks() {
-            return streaks;
-        }
-
-        public String getBingoWinner() {
-            return bingoWinner;
-        }
-
-        public void setBingoWinner(String w) {
-            this.bingoWinner = w;
-        }
-
-        public Map<String, Set<Integer>> getCorrectMarks() {
-            return correctMarks;
-        }
-    }
-
-    public record PlayerAnswer(String word, long answeredAtMs) {
+            long now = clock.millis();
+            if (!game.accepting(command.round(), now)) return new Receipt(id,false,"ROUND_CLOSED");
+            var cells = game.cells();
+            int index = command.cellIndex();
+            if (index < 0 || index >= cells.size()) return new Receipt(id,false,"INVALID_CELL");
+            int inserted = db.update("""
+                insert into player_responses(session_id,player_id,round_index,command_id,cell_index,
+                    selected_word,received_ms,answered_at,remaining_sec)
+                values (?,?,?,?,?,?,?,to_timestamp(? / 1000.0),?) on conflict do nothing
+                """,game.id(),player,game.round(),id,index,cells.get(index),now,now,(game.deadline()-now)/1000);
+            return new Receipt(id, inserted==1, inserted==1 ? "ACCEPTED" : "ALREADY_ANSWERED");
+        });
     }
 }

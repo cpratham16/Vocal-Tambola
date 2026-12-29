@@ -1,99 +1,79 @@
 package com.wordbingo.service;
 
-import lombok.extern.slf4j.Slf4j;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
-
 import java.util.*;
 
 @Service
-@Slf4j
+@RequiredArgsConstructor
 public class ScoringEngine {
+    private final JdbcTemplate db;
 
-    private static final int BASE_SCORE = 100;
-    private static final int TIME_BONUS_MAX = 50;
-    private static final int STREAK_BONUS_PER = 10;
-    private static final int STREAK_BONUS_MAX = 50;
-    private static final int BINGO_BONUS = 200;
+    public static int points(long remainingMs, int durationMs, int streak) {
+        long remaining = Math.max(0, Math.min(durationMs,remainingMs));
+        return 100 + (int)(50L * remaining / durationMs) + Math.min(50,streak * 10);
+    }
 
-    /**
-     * Evaluate all player responses for one round.
-     * Returns a ROUND_END event payload ready for WebSocket broadcast.
-     */
-    public Map<String, Object> evaluateRound(GameOrchestrator.GameState state, LlmService.Question question) {
-        List<Map<String, Object>> roundResults = new ArrayList<>();
-        long roundStartMs = System.currentTimeMillis() - (long) state.getTimeSec() * 1000;
+    private record Entry(UUID player, int streak, String word, long received, int index) {}
 
-        for (var entry : state.getResponses().entrySet()) {
-            String playerId = entry.getKey();
-            var answer = entry.getValue();
-            boolean correct = question.answer().equalsIgnoreCase(answer.word());
-
-            // Time bonus
-            long elapsedMs = Math.max(0, answer.answeredAtMs() - roundStartMs);
-            double remaining = Math.max(0, state.getTimeSec() - elapsedMs / 1000.0);
-            int timeBonus = (int) Math.floor((remaining / state.getTimeSec()) * TIME_BONUS_MAX);
-
-            // Streak
-            int streak = state.getStreaks().getOrDefault(playerId, 0);
-            int streakBonus = 0;
-            if (correct) {
-                streak++;
-                streakBonus = Math.min(streak * STREAK_BONUS_PER, STREAK_BONUS_MAX);
-            } else {
-                streak = 0;
+    // Caller holds the room/session lock. The close and the revision change commit together.
+    void close(GameStore.Match game, boolean finished) {
+        UUID id = game.id();
+        int round = game.round();
+        db.update("""
+            insert into player_responses(session_id,player_id,round_index)
+            select s.session_id,s.player_id,? from player_scores s join players p on p.id=s.player_id
+            where s.session_id=? and not p.is_kicked on conflict do nothing
+            """, round,id);
+        var entries = db.query("""
+            select s.player_id,s.current_streak,a.selected_word,a.received_ms,a.cell_index
+            from player_scores s join players p on p.id=s.player_id
+            join player_responses a using(session_id,player_id)
+            where s.session_id=? and a.round_index=? and not p.is_kicked order by a.receipt_order
+            """,(rs,n) -> new Entry(rs.getObject(1,UUID.class),rs.getInt(2),rs.getString(3),
+                    rs.getLong(4),rs.getInt(5)),id,round);
+        boolean won = Boolean.TRUE.equals(db.queryForObject("""
+            select exists(select 1 from player_scores where session_id=? and bingo_achieved)
+            """, Boolean.class,id));
+        Map<UUID,Set<Integer>> marks = new HashMap<>();
+        if (!won) db.query("""
+            select player_id,cell_index from player_responses where session_id=? and is_correct
+            """, rs -> { marks.computeIfAbsent(rs.getObject(1,UUID.class), k -> new HashSet<>()).add(rs.getInt(2)); },id);
+        var lines = GridPolicy.forCount(game.questions().size()).lines();
+        String answer = game.questions().get(round - 1).answer();
+        List<Object[]> updates = new ArrayList<>(), totals = new ArrayList<>();
+        for (Entry entry : entries) {
+            boolean correct = answer.equals(entry.word());
+            int streak = correct ? entry.streak() + 1 : 0;
+            int score = correct ? points(game.deadline()-entry.received(), game.seconds()*1000, streak) : 0;
+            int bonus = 0;
+            if (correct && !won) {
+                var cells = marks.computeIfAbsent(entry.player(), k -> new HashSet<>());
+                cells.add(entry.index());
+                if (lines.stream().anyMatch(cells::containsAll)) {
+                    bonus = 200;
+                    won = true;
+                }
             }
-            state.getStreaks().put(playerId, streak);
-
-            int roundScore = correct ? (BASE_SCORE + timeBonus + streakBonus) : 0;
-            int newTotal = state.getScores().merge(playerId, roundScore, Integer::sum);
-
-            roundResults.add(Map.of(
-                    "playerId", playerId,
-                    "selectedWord", answer.word(),
-                    "isCorrect", correct,
-                    "scoreEarned", roundScore,
-                    "totalScore", newTotal,
-                    "streak", streak));
+            updates.add(new Object[]{correct,score,streak,id,entry.player(),round});
+            totals.add(new Object[]{score+bonus,correct ? 1 : 0,streak,streak,bonus>0,bonus,id,entry.player()});
         }
-
-        // Also add players who didn't answer
-        // (No action needed — they just get 0)
-
-        return Map.of(
-                "event", "ROUND_END",
-                "round", state.getCurrentRound(),
-                "correctAnswer", question.answer(),
-                "roundResults", roundResults);
-    }
-
-    /**
-     * Build the GAME_END payload with final rankings.
-     */
-    public Map<String, Object> buildGameEnd(GameOrchestrator.GameState state) {
-        List<Map<String, Object>> scores = new ArrayList<>();
-        state.getScores().forEach((pid, total) -> {
-            scores.add(new HashMap<>(Map.of(
-                    "playerId", pid,
-                    "displayName", "Player", // enriched by controller
-                    "totalScore", total,
-                    "correctCount", 0, // placeholder
-                    "maxStreak", state.getStreaks().getOrDefault(pid, 0),
-                    "bingoAchieved", pid.equals(state.getBingoWinner()))));
-        });
-
-        // Sort by total score descending
-        scores.sort((a, b) -> Integer.compare((int) b.get("totalScore"), (int) a.get("totalScore")));
-        for (int i = 0; i < scores.size(); i++)
-            scores.get(i).put("rank", i + 1);
-
-        return Map.of(
-                "event", "GAME_END",
-                "scores", scores,
-                "revealData", List.of() // populated by LLM definitions
-        );
-    }
-
-    public int computeBingoBonus() {
-        return BINGO_BONUS;
+        db.batchUpdate("""
+            update player_responses set is_correct=?, score_earned=?, streak_at_time=?
+            where session_id=? and player_id=? and round_index=?
+            """,updates);
+        db.batchUpdate("""
+            update player_scores set total_score=total_score+?,correct_count=correct_count+?,
+                current_streak=?,max_streak=greatest(max_streak,?),bingo_achieved=bingo_achieved or ?,
+                bingo_bonus=bingo_bonus+? where session_id=? and player_id=?
+            """,totals);
+        if (finished) db.update("""
+            update player_scores s set rank=r.position from (
+                select s.id,rank() over(order by total_score desc) as position
+                from player_scores s join players p on p.id=s.player_id
+                where s.session_id=? and not p.is_kicked
+            ) r where s.id=r.id
+            """,id);
     }
 }

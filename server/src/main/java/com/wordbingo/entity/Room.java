@@ -25,6 +25,8 @@ public class Room {
 
     @Column(name = "host_player_id")
     private UUID hostPlayerId;
+    private UUID attemptId;
+    private String failure;
 
     @Builder.Default
     @Column(nullable = false, length = 10)

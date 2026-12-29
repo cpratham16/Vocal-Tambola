@@ -104,6 +104,8 @@ public class RoomService {
         return RoomResponse.builder()
                 .roomCode(room.getCode())
                 .status(room.getStatus())
+                .failure(room.getFailure())
+                .sessionId(room.getAttemptId() == null ? null : room.getAttemptId().toString())
                 .difficulty(room.getDifficulty())
                 .questionCount(room.getQuestionCount())
                 .timePerQuestion(room.getTimePerQuestion())
@@ -122,6 +124,8 @@ public class RoomService {
         Room room = lock(code);
         if (!room.getHostPlayerId().equals(requestingPlayerId))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "NOT_HOST");
+        if ("FINISHED".equals(room.getStatus()))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "GAME_FINISHED");
         if (targetPlayerId.equals(requestingPlayerId))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "CANNOT_KICK_HOST");
 
@@ -152,7 +156,9 @@ public class RoomService {
         if (players < 2)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "NOT_ENOUGH_PLAYERS");
 
-        room.setStatus("ACTIVE");
+        room.setStatus("PREPARING");
+        room.setAttemptId(UUID.randomUUID());
+        room.setFailure(null);
         room.setStartedAt(Instant.now());
         return roomRepository.save(room);
     }
