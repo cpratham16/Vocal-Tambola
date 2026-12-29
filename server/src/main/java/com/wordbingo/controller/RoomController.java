@@ -3,7 +3,6 @@ package com.wordbingo.controller;
 import com.wordbingo.dto.*;
 import com.wordbingo.service.RoomService;
 import com.wordbingo.service.GameOrchestrator;
-import com.wordbingo.util.JwtUtil;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -17,28 +16,33 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/rooms")
 @RequiredArgsConstructor
-@CrossOrigin(originPatterns = "*")
 public class RoomController {
 
     private final RoomService roomService;
     private final GameOrchestrator gameOrchestrator;
-    private final JwtUtil jwtUtil;
 
     @PostMapping
     public ResponseEntity<Map<String, Object>> createRoom(@Valid @RequestBody CreateRoomRequest req) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(roomService.createRoom(req));
+        for (int attempt = 0; ; attempt++) {
+            try {
+                return ResponseEntity.status(HttpStatus.CREATED).body(roomService.createRoom(req));
+            } catch (org.springframework.dao.DataIntegrityViolationException conflict) {
+                if (attempt >= 2 || !conflict.getMostSpecificCause().getMessage().contains("rooms_code_key"))
+                    throw conflict;
+            }
+        }
     }
 
     @PostMapping("/{code}/join")
     public ResponseEntity<Map<String, Object>> joinRoom(
             @PathVariable String code,
             @Valid @RequestBody JoinRoomRequest req) {
-        return ResponseEntity.ok(roomService.joinRoom(code.toUpperCase(), req));
+        return ResponseEntity.ok(roomService.joinRoom(code.toUpperCase(java.util.Locale.ROOT), req));
     }
 
     @GetMapping("/{code}")
     public ResponseEntity<RoomResponse> getRoom(@PathVariable String code) {
-        return ResponseEntity.ok(roomService.getRoom(code.toUpperCase()));
+        return ResponseEntity.ok(roomService.getRoom(code.toUpperCase(java.util.Locale.ROOT)));
     }
 
     @DeleteMapping("/{code}/players/{playerId}")
@@ -47,7 +51,7 @@ public class RoomController {
             @PathVariable UUID playerId,
             Authentication auth) {
         UUID requesterId = UUID.fromString(auth.getName());
-        roomService.kickPlayer(code.toUpperCase(), playerId, requesterId);
+        roomService.kickPlayer(code.toUpperCase(java.util.Locale.ROOT), playerId, requesterId);
         return ResponseEntity.noContent().build();
     }
 
@@ -56,7 +60,7 @@ public class RoomController {
             @PathVariable String code,
             Authentication auth) {
         UUID requesterId = UUID.fromString(auth.getName());
-        var room = roomService.markGameStarted(code.toUpperCase(), requesterId);
+        var room = roomService.markGameStarted(code.toUpperCase(java.util.Locale.ROOT), requesterId);
         // Asynchronously initialize game (LLM + grid + broadcast)
         gameOrchestrator.initializeGame(room);
         return ResponseEntity.ok(Map.of("message", "Game starting"));

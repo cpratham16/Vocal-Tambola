@@ -21,6 +21,7 @@ public class RoomResponse {
     public static class PlayerDto {
         private String playerId;
         private String displayName;
+        @com.fasterxml.jackson.annotation.JsonProperty("isHost")
         private boolean isHost;
     }
 }

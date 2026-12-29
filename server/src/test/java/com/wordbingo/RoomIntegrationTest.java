@@ -10,7 +10,8 @@ import org.springframework.http.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.net.URI;
-import java.net.http.*;
+import java.net.http.HttpClient;
+import java.net.http.WebSocket;
 import java.util.Map;
 import java.util.concurrent.*;
 
@@ -27,6 +28,28 @@ class RoomIntegrationTest {
         return http.postForObject("/api/rooms", Map.of("hostDisplayName", "Host", "maxPlayers", 20,
                 "difficulty", "HARD", "questionCount", 10, "timePerQuestion", 10,
                 "questionType", "SYNONYM"), Map.class);
+    }
+
+    HttpEntity<Void> bearer(Map<?, ?> user) {
+        HttpHeaders h = new HttpHeaders();
+        h.setBearerAuth((String) user.get("token"));
+        return new HttpEntity<>(h);
+    }
+
+    @Test void requiresActiveRoomMembership() {
+        var host = create();
+        String path = "/api/rooms/" + host.get("roomCode");
+        var other = create();
+        var guest = http.postForObject(path + "/join", Map.of("displayName", " Guest "), Map.class);
+        assertThat(http.getForEntity(path, String.class).getStatusCode().value()).isEqualTo(401);
+        assertThat(http.exchange(path, HttpMethod.GET, bearer(other), String.class).getStatusCode().value()).isEqualTo(403);
+        assertThat(http.exchange(path, HttpMethod.GET, bearer(host), String.class).getBody()).contains("\"isHost\":true");
+        assertThat(http.exchange(path + "/start", HttpMethod.POST, bearer(guest), String.class).getStatusCode().value()).isEqualTo(403);
+        assertThat(http.exchange(path + "/players/" + other.get("playerId"), HttpMethod.DELETE,
+                bearer(host), String.class).getStatusCode().value()).isEqualTo(404);
+        assertThat(http.exchange(path + "/players/" + guest.get("playerId"), HttpMethod.DELETE,
+                bearer(host), String.class).getStatusCode().value()).isEqualTo(204);
+        assertThat(http.exchange(path, HttpMethod.GET, bearer(guest), String.class).getStatusCode().value()).isEqualTo(403);
     }
 
     @Test void receivesJoinOnRealSubscription() throws Exception {

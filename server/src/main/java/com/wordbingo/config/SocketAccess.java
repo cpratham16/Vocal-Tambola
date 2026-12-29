@@ -1,0 +1,62 @@
+package com.wordbingo.config;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.context.event.EventListener;
+import org.springframework.messaging.*;
+import org.springframework.messaging.simp.stomp.*;
+import org.springframework.messaging.support.*;
+import org.springframework.stereotype.Component;
+import org.springframework.web.socket.messaging.SessionDisconnectEvent;
+import org.springframework.security.access.AccessDeniedException;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+
+@Component
+@RequiredArgsConstructor
+public class SocketAccess implements ChannelInterceptor {
+    private final Membership membership;
+    private final RateLimits limits;
+    private final Map<String, Membership.Member> sessions = new ConcurrentHashMap<>();
+
+    @Override public Message<?> preSend(Message<?> message, MessageChannel channel) {
+        var a = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
+        if (a == null || a.getCommand() == null) return message;
+        String id = a.getSessionId();
+        switch (a.getCommand()) {
+            case CONNECT, STOMP -> {
+                var member = membership.authenticate(a.getFirstNativeHeader("Authorization"));
+                if (!limits.allow(member.getName() + ":connect", 30)) throw denied();
+                a.setUser(member);
+                sessions.put(id, member);
+            }
+            case DISCONNECT, UNSUBSCRIBE -> { }
+            case SUBSCRIBE, SEND -> {
+                var m = sessions.get(id);
+                if (m == null || !m.equals(a.getUser()) || !limits.allow(m.getName() + ":socket", 120)) throw denied();
+                membership.check(m);
+                String dest = a.getDestination();
+                if (a.getCommand() == StompCommand.SUBSCRIBE) {
+                    if (!Set.of("/topic/game/" + m.room(), "/topic/room/" + m.room(),
+                            "/user/queue/receipts").contains(dest)) throw denied();
+                } else if (!("/app/game/" + m.room() + "/answer").equals(dest)) throw denied();
+            }
+            default -> throw denied();
+        }
+        return message;
+    }
+
+    public boolean canDeliver(String id) {
+        var member = sessions.get(id);
+        return member != null && !member.expired();
+    }
+
+    public void revoke(UUID playerId) {
+        sessions.values().removeIf(m -> m.id().equals(playerId));
+    }
+
+    @EventListener public void disconnected(SessionDisconnectEvent event) {
+        sessions.remove(event.getSessionId());
+    }
+
+    private AccessDeniedException denied() { return new AccessDeniedException("Access denied"); }
+}

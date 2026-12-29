@@ -22,12 +22,8 @@ public class GameController {
     @MessageMapping("/game/{code}/answer")
     public void receiveAnswer(
             @DestinationVariable String code,
-            @Payload Map<String, Object> payload) {
-        String playerId = (String) payload.get("playerId");
-        String selectedWord = (String) payload.get("selectedWord");
-        long answeredAt = payload.containsKey("answeredAt")
-                ? System.currentTimeMillis()
-                : System.currentTimeMillis();
-        gameOrchestrator.receiveAnswer(code, playerId, selectedWord, answeredAt);
+            @Payload Map<String, Object> payload, java.security.Principal principal) {
+        gameOrchestrator.receiveAnswer(code, principal.getName(), (String) payload.get("selectedWord"),
+                System.currentTimeMillis());
     }
 }

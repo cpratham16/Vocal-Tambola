@@ -25,6 +25,8 @@ public class RoomService {
     private final RoomRepository roomRepository;
     private final PlayerRepository playerRepository;
     private final JwtUtil jwtUtil;
+    private final com.wordbingo.config.SocketAccess sockets;
+    private final java.security.SecureRandom random = new java.security.SecureRandom();
     private final SimpMessagingTemplate broker;
 
     @Value("${app.room.expire-hours:2}")
@@ -68,7 +70,7 @@ public class RoomService {
 
     @Transactional
     public Map<String, Object> joinRoom(String code, JoinRoomRequest req) {
-        Room room = findRoomByCode(code);
+        Room room = lock(code);
         if (!"LOBBY".equals(room.getStatus()))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "GAME_ALREADY_STARTED");
 
@@ -82,14 +84,14 @@ public class RoomService {
                 .isHost(false)
                 .connectedAt(Instant.now())
                 .build();
-        player = playerRepository.save(player);
+        playerRepository.save(player);
 
         long updatedPlayerCount = playerRepository.countByRoomIdAndIsKickedFalse(room.getId());
-        broker.convertAndSend("/topic/room/" + code, Map.of(
+        afterCommit(() -> broker.convertAndSend("/topic/room/" + code, Map.of(
             "event", "PLAYER_JOINED",
             "playerId", player.getId().toString(),
             "displayName", player.getDisplayName(),
-            "playerCount", updatedPlayerCount));
+            "playerCount", updatedPlayerCount)));
 
         String token = jwtUtil.generate(player.getId(), code, false);
         return Map.of("roomCode", code, "playerId", player.getId().toString(), "isHost", false, "token", token);
@@ -117,28 +119,30 @@ public class RoomService {
 
     @Transactional
     public void kickPlayer(String code, UUID targetPlayerId, UUID requestingPlayerId) {
-        Room room = findRoomByCode(code);
+        Room room = lock(code);
         if (!room.getHostPlayerId().equals(requestingPlayerId))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "NOT_HOST");
         if (targetPlayerId.equals(requestingPlayerId))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "CANNOT_KICK_HOST");
 
-        Player target = playerRepository.findById(targetPlayerId)
+        Player target = playerRepository.findByIdAndRoomCode(targetPlayerId, code)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "PLAYER_NOT_FOUND"));
+        if (target.isKicked()) return;
         target.setKicked(true);
+        afterCommit(() -> sockets.revoke(targetPlayerId));
         playerRepository.save(target);
 
         long updatedPlayerCount = playerRepository.countByRoomIdAndIsKickedFalse(room.getId());
-        broker.convertAndSend("/topic/room/" + code, Map.of(
+        afterCommit(() -> broker.convertAndSend("/topic/room/" + code, Map.of(
             "event", "PLAYER_LEFT",
             "playerId", targetPlayerId.toString(),
             "displayName", target.getDisplayName(),
-            "playerCount", updatedPlayerCount));
+            "playerCount", updatedPlayerCount)));
     }
 
     @Transactional
     public Room markGameStarted(String code, UUID requestingPlayerId) {
-        Room room = findRoomByCode(code);
+        Room room = lock(code);
         if (!room.getHostPlayerId().equals(requestingPlayerId))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "NOT_HOST");
         if (!"LOBBY".equals(room.getStatus()))
@@ -151,6 +155,25 @@ public class RoomService {
         room.setStatus("ACTIVE");
         room.setStartedAt(Instant.now());
         return roomRepository.save(room);
+    }
+
+    public static void afterCommit(Runnable task) {
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+            new org.springframework.transaction.support.TransactionSynchronization() {
+                public void afterCommit() { task.run(); }
+            });
+    }
+
+    private Room lock(String code) {
+        if (!code.matches("[A-HJ-NP-Z2-9]{6}"))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "INVALID_CODE");
+        Room room = roomRepository.findLockedByCode(code)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "ROOM_NOT_FOUND"));
+        if (room.getStatus().equals("EXPIRED") ||
+                (room.getStatus().equals("LOBBY") && !room.getExpiresAt().isAfter(Instant.now())))
+            throw new ResponseStatusException(HttpStatus.GONE, "ROOM_EXPIRED");
+        room.setExpiresAt(Instant.now().plusSeconds(expireHours * 3600L));
+        return room;
     }
 
     private Room findRoomByCode(String code) {
@@ -169,7 +192,7 @@ public class RoomService {
 
     private String generateUniqueCode() {
         String chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-        Random rng = new Random();
+        Random rng = random;
         String code;
         do {
             StringBuilder sb = new StringBuilder(6);

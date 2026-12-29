@@ -42,24 +42,6 @@ public class JwtUtil {
                 .getPayload();
     }
 
-    public boolean isValid(String token) {
-        try {
-            parse(token);
-            return true;
-        } catch (JwtException | IllegalArgumentException e) {
-            return false;
-        }
-    }
-
-    public UUID getPlayerId(String token) {
-        return UUID.fromString(parse(token).getSubject());
-    }
-
-    public String getRoomCode(String token) {
-        return parse(token).get("roomCode", String.class);
-    }
-
-    public boolean isHost(String token) {
-        return Boolean.TRUE.equals(parse(token).get("isHost", Boolean.class));
-    }
+    @jakarta.annotation.PostConstruct
+    void validateSigningKey() { key(); }
 }

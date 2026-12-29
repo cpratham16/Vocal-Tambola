@@ -11,11 +11,15 @@ public class CreateRoomRequest {
     @NotNull
     private Integer maxPlayers; // 20 | 30 | 40
     @NotBlank
+    @Pattern(regexp = "EASY|MEDIUM|HARD")
     private String difficulty; // EASY|MEDIUM|HARD
     @NotNull
     private Integer questionCount; // 10|15|20|25|30
     @NotNull
     private Integer timePerQuestion; // 10|15|20|25
     @NotBlank
-    private String questionType; // SYNONYM|ANTONYM|MIXED
+    @Pattern(regexp = "SYNONYM|ANTONYM|MIXED")
+    private String questionType;
+
+    public void setHostDisplayName(String name) { hostDisplayName = name == null ? null : name.strip(); } // SYNONYM|ANTONYM|MIXED
 }
