@@ -1,0 +1,13 @@
+**
+!src/
+!src/**
+!public/
+!public/**
+!package.json
+!package-lock.json
+!*.config.js
+!index.html
+!Caddyfile
+**/.env*
+**/*.key
+**/*.pem

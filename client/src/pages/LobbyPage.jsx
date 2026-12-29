@@ -57,7 +57,7 @@ export default function LobbyPage() {
     }
 
     return (
-        <div className="min-h-screen bg-paper px-4 py-8 max-w-lg mx-auto">
+        <main className="min-h-screen bg-paper px-4 py-8 max-w-lg mx-auto">
             {/* Header */}
             <div className="flex items-center justify-between mb-6">
                 <h1 className="font-display font-extrabold text-2xl text-ink">Lobby</h1>
@@ -159,6 +159,6 @@ export default function LobbyPage() {
                     Waiting for host to start the game...
                 </div>
             )}
-        </div>
+        </main>
     )
 }

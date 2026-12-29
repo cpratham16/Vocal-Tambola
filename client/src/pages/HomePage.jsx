@@ -85,7 +85,7 @@ export default function HomePage() {
     }
 
     return (
-        <div className="min-h-screen bg-paper flex flex-col items-center justify-center px-4 py-12">
+        <main className="min-h-screen bg-paper flex flex-col items-center justify-center px-4 py-12">
             {/* Header */}
             <motion.div
                 initial={{ opacity: 0, y: -12 }}
@@ -221,6 +221,6 @@ export default function HomePage() {
                     )}
                 </div>
             </motion.div>
-        </div>
+        </main>
     )
 }
