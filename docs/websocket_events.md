@@ -1,5 +1,7 @@
 # WordBingo — WebSocket Events Reference
 
+> Historical design draft. See the [runtime contract](runtime.md) for implemented behavior and [recovery plan](recovery_plan.md) for delivery scope.
+
 > **Protocol:** STOMP over SockJS | **Endpoint:** `ws://localhost:8080/ws`
 
 ---

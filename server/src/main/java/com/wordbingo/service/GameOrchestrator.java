@@ -108,14 +108,14 @@ public class GameOrchestrator {
         });
     }
 
-    public record Answer(UUID sessionId, int round, int cellIndex, UUID commandId) {}
+    public record Answer(UUID sessionId, int round, Integer cellIndex, UUID commandId) {}
     public record Receipt(UUID commandId, boolean accepted, String reason) {}
 
     public Receipt receiveAnswer(String code, UUID player, Answer command) {
         return tx.execute(t -> {
             var game = store.get(code,true);
             UUID id = command.commandId();
-            if (id == null || !game.id().equals(command.sessionId()) ||
+            if (id == null || command.cellIndex() == null || !game.id().equals(command.sessionId()) ||
                 !Boolean.TRUE.equals(db.queryForObject("""
                     select exists(select 1 from player_scores s join players p on p.id=s.player_id
                     where s.session_id=? and s.player_id=? and not p.is_kicked)

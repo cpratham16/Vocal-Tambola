@@ -1,3 +1,4 @@
+import { MotionConfig } from 'framer-motion'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
@@ -8,14 +9,14 @@ import './index.css'
 ReactDOM.createRoot(document.getElementById('root')).render(
     <React.StrictMode>
         <BrowserRouter>
-            <App />
+            <MotionConfig reducedMotion="user"><App /></MotionConfig>
             <Toaster
                 position="top-center"
                 toastOptions={{
                     classNames: {
                         toast: 'font-mono text-sm border-2 border-ink bg-paper text-ink rounded-md shadow-none',
-                        success: '!bg-teal !text-white !border-ink',
-                        error: '!bg-coral !text-white !border-ink',
+                        success: '!bg-teal !text-ink !border-ink',
+                        error: '!bg-coral !text-ink !border-ink',
                     },
                 }}
             />

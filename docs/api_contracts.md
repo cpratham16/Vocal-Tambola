@@ -1,5 +1,7 @@
 # WordBingo — REST API Contracts
 
+> Historical design draft. See the [runtime contract](runtime.md) for implemented behavior and [recovery plan](recovery_plan.md) for delivery scope.
+
 > **Base URL:** `http://localhost:8080/api` (dev) | **Auth:** Bearer JWT
 
 ---

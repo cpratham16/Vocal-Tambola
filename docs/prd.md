@@ -1,4 +1,6 @@
 # Product Requirements Document (PRD)
+
+> Historical design draft. See the [runtime contract](runtime.md) for implemented behavior and [recovery plan](recovery_plan.md) for delivery scope.
 ## WordBingo — Multiplayer English Vocabulary Game
 
 **Version:** 1.0  

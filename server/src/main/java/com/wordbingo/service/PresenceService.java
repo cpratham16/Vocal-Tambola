@@ -1,0 +1,75 @@
+package com.wordbingo.service;
+
+import com.wordbingo.config.Membership;
+import com.wordbingo.config.SocketAccess;
+import com.wordbingo.util.JwtUtil;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.util.*;
+
+@Service
+@RequiredArgsConstructor
+public class PresenceService {
+    private final JdbcTemplate db;
+    private final SocketAccess sockets;
+    private final SimpMessagingTemplate broker;
+    private final JwtUtil jwt;
+
+    public Map<String,String> heartbeat(Membership.Member member) {
+        db.update("update players set last_seen_at=now() where id=? and not is_kicked",member.id());
+        if (member.expiry().isAfter(Instant.now().plusSeconds(600))) return Map.of();
+        var host = db.queryForObject("select is_host from players where id=?",Boolean.class,member.id());
+        return Map.of("token",jwt.generate(member.id(),member.room(),Boolean.TRUE.equals(host)));
+    }
+
+    @Transactional
+    public void leave(String code, UUID id) {
+        remove(code,id,false);
+    }
+
+    private void remove(String code,UUID id,boolean stale) {
+        var rooms = db.queryForList("select id,host_player_id,status from rooms where code=? for update",code);
+        if (rooms.isEmpty()) return;
+        var room = rooms.get(0);
+        if (!"LOBBY".equals(room.get("status"))) return;
+        var roomId = room.get("id");
+        int changed = db.update("""
+            update players set is_kicked=true,is_host=false,disconnected_at=now()
+            where id=? and room_id=? and not is_kicked and (not ? or last_seen_at < now()-interval '60 seconds')
+            """,id,roomId,stale);
+        if (changed == 0) return;
+        if (id.equals(room.get("host_player_id"))) {
+            var next = db.queryForList("""
+                select id from players where room_id=? and not is_kicked
+                and last_seen_at>=now()-interval '60 seconds' order by connected_at,id limit 1
+                """,UUID.class,roomId);
+            if (next.isEmpty()) db.update("update rooms set status='EXPIRED',host_player_id=null where id=?",roomId);
+            else {
+                db.update("update players set is_host=true where id=?",next.get(0));
+                db.update("update rooms set host_player_id=? where id=?",next.get(0),roomId);
+            }
+        }
+        RoomService.afterCommit(() -> {
+            sockets.revoke(id);
+            broker.convertAndSend("/topic/room/"+code, Map.of("event","PLAYER_LEFT","playerId",id));
+        });
+    }
+
+    @Scheduled(fixedDelay=15000)
+    @Transactional
+    public void clean() {
+        db.update("update rooms set status='EXPIRED' where status in ('LOBBY','FINISHED') and expires_at<=now()");
+        var stale = db.queryForList("""
+            select r.code,p.id from rooms r join players p on r.id=p.room_id
+            where r.status='LOBBY' and not p.is_kicked and p.last_seen_at<now()-interval '60 seconds'
+            order by r.code limit 200
+            """);
+        for (var p : stale) remove((String)p.get("code"), (UUID)p.get("id"),true);
+    }
+}

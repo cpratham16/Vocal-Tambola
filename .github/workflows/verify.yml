@@ -48,3 +48,12 @@ jobs:
           docker compose up -d --wait postgres
           mvn -B -ntp -f server/pom.xml verify -DfailIfNoTests=true
           grep -Eq 'tests="[1-9][0-9]*"' server/target/surefire-reports/TEST-com.wordbingo.RoomIntegrationTest.xml
+      - name: Play through a real match and check accessibility
+        working-directory: client
+        run: |
+          npx playwright install --with-deps chromium
+          java -jar ../server/target/wordbingo-server-*.jar --server.address=127.0.0.1 > "$RUNNER_TEMP/server.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          curl -sSf --retry 40 --retry-connrefused --retry-delay 2 http://127.0.0.1:8080/ws/info
+          npm run e2e

@@ -24,6 +24,7 @@ export const useRoomStore = create((set) => ({
             questionType: room.questionType,
             maxPlayers: room.maxPlayers,
         },
+        failure: room.failure,
         status: room.status || 'LOBBY',
     }),
 

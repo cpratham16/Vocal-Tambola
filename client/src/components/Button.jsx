@@ -2,7 +2,7 @@ import { clsx } from 'clsx'
 import { motion } from 'framer-motion'
 
 const variants = {
-    primary: 'bg-coral text-white border-2 border-ink hover:translate-y-[-2px]',
+    primary: 'bg-coral text-ink border-2 border-ink hover:translate-y-[-2px]',
     ghost: 'bg-transparent text-ink border-2 border-ink hover:bg-ink hover:text-paper',
     ink: 'bg-ink-blue text-white border-2 border-ink-blue hover:translate-y-[-2px]',
     disabled: 'bg-neutral text-ink-muted border-2 border-rule cursor-not-allowed',
@@ -28,6 +28,7 @@ export default function Button({
     return (
         <motion.button
             type={type}
+            disabled={disabled}
             onClick={disabled ? undefined : onClick}
             whileTap={disabled ? {} : { scale: 0.97 }}
             className={clsx(

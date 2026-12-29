@@ -17,6 +17,8 @@ export default function GridCell({ word, state, onSelect, disabled }) {
     return (
         <motion.button
             type="button"
+            disabled={disabled}
+            aria-pressed={state === 'selected'}
             onClick={disabled ? undefined : onSelect}
             whileTap={disabled ? {} : { scale: 0.93, transition: spring }}
             animate={state === 'wrong' ? {

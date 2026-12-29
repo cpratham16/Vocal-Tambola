@@ -33,5 +33,6 @@ export const roomService = {
      * Start the game (host only)
      * @param {string} code
      */
+    leave: (code) => api.post(`/rooms/${code}/leave`),
     startGame: (code) => api.post(`/rooms/${code}/start`).then((r) => r.data),
 }

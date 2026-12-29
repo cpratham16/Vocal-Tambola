@@ -1,5 +1,7 @@
 # WordBingo — Frontend Component Tree
 
+> Historical design draft. See the [runtime contract](runtime.md) for implemented behavior and [recovery plan](recovery_plan.md) for delivery scope.
+
 > **Stack:** React + Vite + TypeScript + Tailwind CSS + Zustand | **Last Updated:** 2026-03-18
 
 ---

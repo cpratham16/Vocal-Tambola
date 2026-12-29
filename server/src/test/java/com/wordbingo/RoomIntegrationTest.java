@@ -138,6 +138,37 @@ class RoomIntegrationTest {
                 java.util.UUID.class,room.getAttemptId())).isEqualTo(first);
     }
 
+    @Test void competingJoinsAndStartsAreSerialized() throws Exception {
+        var host = create();
+        String path = "/api/rooms/" + host.get("roomCode");
+        for (int i=0;i<18;i++)
+            assertThat(http.postForEntity(path+"/join",Map.of("displayName","Player"+i),Map.class)
+                    .getStatusCode().value()).isEqualTo(200);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            Callable<Integer> join = () -> http.postForEntity(path+"/join",
+                    Map.of("displayName","Last"),Map.class).getStatusCode().value();
+            var a = pool.submit(join);
+            var b = pool.submit(join);
+            assertThat(java.util.List.of(a.get(),b.get())).containsExactlyInAnyOrder(200,409);
+            Callable<Integer> start = () -> http.exchange(path+"/start",HttpMethod.POST,
+                    bearer(host),String.class).getStatusCode().value();
+            var x = pool.submit(start);
+            var y = pool.submit(start);
+            assertThat(java.util.List.of(x.get(),y.get())).containsExactlyInAnyOrder(202,409);
+        } finally { pool.shutdownNow(); }
+    }
+
+    @Test void leavingHostTransfersRole() {
+        var host = create();
+        String path = "/api/rooms/" + host.get("roomCode");
+        var guest = http.postForObject(path + "/join",Map.of("displayName","Successor"),Map.class);
+        assertThat(http.exchange(path+"/leave",HttpMethod.POST,bearer(host),String.class)
+                .getStatusCode().value()).isEqualTo(204);
+        String roster = http.exchange(path,HttpMethod.GET,bearer(guest),String.class).getBody();
+        assertThat(roster).contains("Successor","\"isHost\":true").doesNotContain("\"Host\"");
+    }
+
     @Test void receivesJoinOnRealSubscription() throws Exception {
         var host = create();
         var code = host.get("roomCode");

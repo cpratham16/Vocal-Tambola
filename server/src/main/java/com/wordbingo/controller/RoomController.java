@@ -19,6 +19,18 @@ import java.util.UUID;
 public class RoomController {
 
     private final RoomService roomService;
+    private final com.wordbingo.service.PresenceService presence;
+
+    @PostMapping("/{code}/presence")
+    public Map<String,String> presence(Authentication auth) {
+        return presence.heartbeat((com.wordbingo.config.Membership.Member) auth.getPrincipal());
+    }
+
+    @PostMapping("/{code}/leave")
+    public ResponseEntity<Void> leave(@PathVariable String code,Authentication auth) {
+        presence.leave(code.toUpperCase(java.util.Locale.ROOT),UUID.fromString(auth.getName()));
+        return ResponseEntity.noContent().build();
+    }
     private final GameOrchestrator gameOrchestrator;
 
     @PostMapping

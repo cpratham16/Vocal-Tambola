@@ -2,6 +2,13 @@
 @tailwind components;
 @tailwind utilities;
 
+:focus-visible { outline: 3px solid #235db8; outline-offset: 2px; }
+button, input, select { min-width: 0; }
+button { overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
 @layer base {
   * {
     box-sizing: border-box;

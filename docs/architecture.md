@@ -1,5 +1,7 @@
 # WordBingo — System Architecture
 
+> Historical design draft. See the [runtime contract](runtime.md) for implemented behavior and [recovery plan](recovery_plan.md) for delivery scope.
+
 > **Version:** 1.0 | **Last Updated:** 2026-03-18
 
 ---

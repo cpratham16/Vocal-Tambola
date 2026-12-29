@@ -1,5 +1,7 @@
 # WordBingo — Database Schema
 
+> Historical design draft. See the [runtime contract](runtime.md) for implemented behavior and [recovery plan](recovery_plan.md) for delivery scope.
+
 > **Database:** PostgreSQL 15 | **Last Updated:** 2026-03-18
 
 ---

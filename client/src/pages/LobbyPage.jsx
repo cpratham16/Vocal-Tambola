@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { Copy, Crown, LogOut, Users, Zap } from 'lucide-react'
@@ -7,29 +7,24 @@ import Button from '../components/Button'
 import { useRoomStore } from '../store/useRoomStore'
 import { useAuthStore } from '../store/useAuthStore'
 import { roomService } from '../services/roomService'
-import { wsService } from '../services/wsService'
+import { useGameStore } from '../store/useGameStore'
 
 export default function LobbyPage() {
     const { code } = useParams()
     const navigate = useNavigate()
-    const { players, isHost, config, setRoom, removePlayer } = useRoomStore()
-    const { token, playerId, clearAuth } = useAuthStore()
+    const { players, isHost, config, status, failure, removePlayer } = useRoomStore()
+    const { playerId, clearAuth } = useAuthStore()
+    const connected = useGameStore(s => s.connected)
+    const [starting, setStarting] = useState(false)
+    const preparing = starting || status === 'PREPARING'
 
-    useEffect(() => {
-        if (!token || !code) return
-        // Connect WebSocket
-        wsService.connect(token, code, navigate)
-        // Refresh room state
-        roomService.getRoom(code).then((room) => setRoom({ ...room, isHost })).catch(() => { })
-
-        return () => {
-            // Don't disconnect here — the game page also uses WS
+    async function copyCode() {
+        try {
+            await navigator.clipboard.writeText(code)
+            toast.success('Room code copied!')
+        } catch {
+            toast.error('Copy failed. Select the room code to copy it manually.')
         }
-    }, [code, token])
-
-    function copyCode() {
-        navigator.clipboard.writeText(code)
-        toast.success('Room code copied!')
     }
 
     async function handleKick(pid) {
@@ -43,16 +38,22 @@ export default function LobbyPage() {
 
     async function handleStart() {
         try {
+            setStarting(true)
             await roomService.startGame(code)
+            useRoomStore.getState().setStatus('PREPARING')
         } catch (err) {
             toast.error(err.response?.data?.message || 'Cannot start game')
+        } finally {
+            setStarting(false)
         }
     }
 
-    function handleLeave() {
-        wsService.disconnect()
-        clearAuth()
-        navigate('/')
+    async function handleLeave() {
+        try {
+            await roomService.leave(code)
+            clearAuth()
+            navigate('/')
+        } catch { toast.error('Could not leave. Please try again.') }
     }
 
     return (
@@ -74,7 +75,7 @@ export default function LobbyPage() {
                 <p className="font-mono text-xs text-ink-muted uppercase tracking-widest mb-2">Room Code</p>
                 <div className="flex items-center justify-between">
                     <span className="font-mono text-4xl font-medium tracking-widest text-ink">{code}</span>
-                    <button onClick={copyCode} className="p-2 border-2 border-rule rounded-md hover:border-ink transition-colors">
+                    <button aria-label="Copy room code" onClick={copyCode} className="p-2 border-2 border-rule rounded-md hover:border-ink transition-colors">
                         <Copy size={18} className="text-ink" />
                     </button>
                 </div>
@@ -126,7 +127,7 @@ export default function LobbyPage() {
                                 {isHost && !p.isHost && p.playerId !== playerId && (
                                     <button
                                         onClick={() => handleKick(p.playerId)}
-                                        className="font-mono text-xs text-coral hover:underline"
+                                        className="font-mono text-sm text-red-800 hover:underline min-h-12"
                                     >
                                         Kick
                                     </button>
@@ -142,12 +143,13 @@ export default function LobbyPage() {
                 </ul>
             </div>
 
-            {/* CTA */}
+            {failure && !preparing && <p role="alert">Game interrupted. The host can start a new match.</p>}
+            {preparing && <p role="status">Preparing the board…</p>}
             {isHost ? (
                 <Button
                     size="lg"
                     onClick={handleStart}
-                    disabled={players.length < 2}
+                    disabled={!connected || preparing || players.length < 2}
                 >
                     <Zap size={18} />
                     {players.length < 2 ? 'Need at least 2 players' : 'Start Game'}

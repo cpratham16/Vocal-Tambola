@@ -1,0 +1,38 @@
+# WordBingo runtime contract
+
+This document describes the recovery implementation. The March PRD and draft implementation plan remain historical references.
+
+## Identity
+
+Create and join return a bearer token, roomCode, playerId and isHost. A token identifies a player by subject in one room. Use it in the Authorization header on protected HTTP requests and the STOMP CONNECT frame. Do not put credentials in URLs. Server membership overrides cached flags. Tokens live for two hours by default. A presence request near expiry can return a replacement token.
+
+## Room operations
+
+| Request | Result |
+|---|---|
+| POST /api/rooms | 201. Send hostDisplayName, difficulty, maxPlayers, questionCount, timePerQuestion and questionType. |
+| POST /api/rooms/{code}/join | 200. Send displayName. Names have 2–20 trimmed characters. |
+| GET /api/rooms/{code} | Settings, LOBBY/PREPARING/ACTIVE/FINISHED status, members with isHost, sessionId and optional failure. |
+| POST /api/rooms/{code}/start | Host only, minimum two members. 202 with attemptId. Preparation failure returns the room to the lobby. |
+| POST /api/rooms/{code}/presence | Refresh presence while the tab is active. The browser calls this roughly every 20 seconds. |
+| POST /api/rooms/{code}/leave | Leave the lobby. Transfer the host role to the oldest present member. |
+| DELETE /api/rooms/{code}/players/{id} | Host removes another member from this lobby or match. |
+| GET /api/game/{code}/state | Session, phase, revision, serverTime and deadline in epoch ms, currentRound, totalRounds, totalSec, grid, currentQuestion and optional private myCell. |
+| GET /api/game/{code}/results | After completion only. Returns scores, grid, questions with definitions and examples, and the caller's attempts. |
+| GET /health | Local readiness including database connectivity. |
+
+## Messaging
+
+Connect through SockJS at `/ws`. Subscribe to `/topic/room/{code}` and `/topic/game/{code}`. A room or game event signals a change. Refresh from the member endpoints on connect, change or reconnection. The browser serializes reads, coalesces invalidations, discards older game revisions and reconciles every four seconds. Subscribe to `/user/queue/receipts` for command outcomes.
+
+Send `{sessionId,round,cellIndex,commandId}` to `/app/game/{code}/answer`. The index is zero-based in row-major order. Rounds start at one. Both IDs are UUIDs. Retry an unconfirmed selection with its original commandId while the same round remains open. A private receipt contains commandId, accepted and reason. No correct answers or rankings appear in public progress events.
+
+## Rules
+
+Use EASY, MEDIUM or HARD vocabulary with SYNONYM, ANTONYM or MIXED clues. Choose 20, 30 or 40 seats, and 10, 15, 20 or 25 seconds. Ten or fifteen rounds use 4×5 cells, twenty use 5×6 and twenty-five or thirty use 6×6. Every board has a possible full line.
+
+After five seconds of COUNTDOWN, each ROUND_ACTIVE accepts the first valid selection before its deadline. A ROUND_END gap lasts two seconds. A miss or wrong pick resets the streak. Correct answers earn 100, up to 50 for speed and 10 per consecutive correct answer up to 50. The earliest accepted completion of a row, column or full square diagonal earns 200 once. Equal totals share competition rank. GAME_END follows the transaction saving the last round.
+
+## Operational assumptions
+
+Run one Spring instance. PostgreSQL is authoritative for room, session, command, response and score state. The server aborts interrupted active games on restart and reopens their rooms. A browser refresh can resume an active session. Finished games are retrievable until room expiry. Expiry blocks access but does not purge records. A retention schedule, production load limits, failover and a privacy review are required before public rollout.

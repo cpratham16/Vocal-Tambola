@@ -18,7 +18,7 @@ export default function CountdownTimer({ remaining, total }) {
             </div>
             <p className={clsx(
                 'font-mono text-xs mt-1 text-right tabular-nums',
-                isLow ? 'text-coral font-medium' : 'text-ink-muted'
+                isLow ? 'text-red-800 font-medium' : 'text-ink-muted'
             )}>
                 {remaining}s
             </p>
