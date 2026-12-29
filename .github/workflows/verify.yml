@@ -1,0 +1,50 @@
+name: Verify
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Check tracked files and history
+        run: |
+          node scripts/check-index.mjs
+          docker run --rm -v "$PWD:/src:ro" zricethezav/gitleaks:v8.30.1 git /src --redact
+      - name: Client
+        working-directory: client
+        run: |
+          npm ci
+          npm audit --audit-level=high
+          npm run lint
+          npm test
+          npm run build
+      - name: Word bank
+        working-directory: mcp-server
+        run: |
+          npm ci
+          npm audit --audit-level=high
+          npm test
+      - name: Disposable database
+        run: |
+          echo "DB_PASS=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
+          echo "JWT_SECRET=$(openssl rand -hex 48)" >> "$GITHUB_ENV"
+      - name: Backend and integration tests
+        env:
+          RUN_DB_TESTS: 'true'
+        run: |
+          docker compose up -d --wait postgres
+          mvn -B -ntp -f server/pom.xml verify -DfailIfNoTests=true
+          grep -Eq 'tests="[1-9][0-9]*"' server/target/surefire-reports/TEST-com.wordbingo.RoomIntegrationTest.xml
