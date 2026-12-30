@@ -25,11 +25,13 @@ public class GameOrchestrator {
     private final TransactionTemplate tx;
     private final SimpMessagingTemplate broker;
     private final Clock clock;
-    private volatile boolean ready;
+    private final GameControl control;
+    private final io.micrometer.core.instrument.MeterRegistry metrics;
 
     // Single-instance policy. Never silently continue a round across process failure.
     @EventListener(ApplicationReadyEvent.class)
     public void recover() {
+        control.acquire();
         tx.executeWithoutResult(t -> {
             db.update("update game_sessions set phase='ABORTED',ended_at=now() where ended_at is null");
             db.update("""
@@ -37,23 +39,28 @@ public class GameOrchestrator {
                 where status in ('ACTIVE','PREPARING')
                 """);
         });
-        ready = true;
+        control.markReady();
     }
 
     @Async("preparationExecutor")
     public void initializeGame(Room room) {
+        long start = System.nanoTime();
         try {
+            if (!control.isReady()) return;
             var bank = banks.generateWordBank(room.getDifficulty(), room.getQuestionCount(), room.getQuestionType());
             var grid = GridPolicy.forCount(room.getQuestionCount()).build(bank, new Random());
-            tx.executeWithoutResult(t -> store.begin(room, grid, bank, clock.millis() + 5000));
+            if (!Boolean.TRUE.equals(tx.execute(t -> store.begin(room, grid, bank, clock.millis() + 5000)))) return;
             notifyRoom(room.getCode(), "GAME_STARTING", room.getAttemptId(), 1);
         } catch (RuntimeException e) {
             log.warn("Game preparation failed ({})", e.getClass().getSimpleName());
             fail(room);
+        } finally {
+            metrics.timer("game.preparation").record(System.nanoTime()-start,java.util.concurrent.TimeUnit.NANOSECONDS);
         }
     }
 
     public void fail(Room room) {
+        metrics.counter("game.preparation.failures").increment();
         if (db.update("""
             update rooms set status='LOBBY',attempt_id=null,failure='PREPARATION_FAILED',started_at=null
             where attempt_id=? and status='PREPARING'
@@ -67,7 +74,7 @@ public class GameOrchestrator {
 
     @Scheduled(fixedDelay = 100)
     public void tick() {
-        if (!ready) return;
+        if (!control.isReady()) return;
         var due = db.queryForList("""
             select r.code from game_sessions g join rooms r on r.attempt_id=g.id
             where g.ended_at is null and g.deadline_ms<=?
@@ -91,6 +98,7 @@ public class GameOrchestrator {
             var game = store.get(code,true);
             long now = clock.millis();
             if (now < game.deadline() || Set.of("GAME_END","ABORTED").contains(game.phase())) return;
+            metrics.timer("game.scheduler.lag").record(now-game.deadline(),java.util.concurrent.TimeUnit.MILLISECONDS);
             boolean closing = "ROUND_ACTIVE".equals(game.phase());
             boolean finished = closing && game.round() == game.questions().size();
             if (closing) scores.close(game, finished);
@@ -104,7 +112,10 @@ public class GameOrchestrator {
                 update rooms set status='FINISHED',ended_at=now(),expires_at=now()+interval '2 hours'
                 where attempt_id=?
                 """,game.id());
-            RoomService.afterCommit(() -> notifyRoom(code,next,game.id(),game.revision()+1));
+            RoomService.afterCommit(() -> {
+                if (finished) metrics.counter("game.completed").increment();
+                notifyRoom(code,next,game.id(),game.revision()+1);
+            });
         });
     }
 
@@ -112,7 +123,8 @@ public class GameOrchestrator {
     public record Receipt(UUID commandId, boolean accepted, String reason) {}
 
     public Receipt receiveAnswer(String code, UUID player, Answer command) {
-        return tx.execute(t -> {
+        if (!control.isReady()) return new Receipt(command.commandId(),false,"NOT_READY");
+        Receipt receipt = tx.execute(t -> {
             var game = store.get(code,true);
             UUID id = command.commandId();
             if (id == null || command.cellIndex() == null || !game.id().equals(command.sessionId()) ||
@@ -142,5 +154,7 @@ public class GameOrchestrator {
                 """,game.id(),player,game.round(),id,index,cells.get(index),now,now,(game.deadline()-now)/1000);
             return new Receipt(id, inserted==1, inserted==1 ? "ACCEPTED" : "ALREADY_ANSWERED");
         });
+        metrics.counter("game.answers","outcome",receipt.reason()).increment();
+        return receipt;
     }
 }

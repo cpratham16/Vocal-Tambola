@@ -16,7 +16,7 @@ import java.util.concurrent.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(properties="app.retention-hours=24", webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @EnabledIfEnvironmentVariable(named = "RUN_DB_TESTS", matches = "true")
 class RoomIntegrationTest {
     private final org.springframework.web.client.RestTemplate http = new org.springframework.web.client.RestTemplate();
@@ -44,6 +44,45 @@ class RoomIntegrationTest {
         public java.time.Instant instant() { return java.time.Instant.ofEpochMilli(now); }
     }
     @Autowired JdbcTemplate db;
+    @Autowired com.wordbingo.service.PresenceService presence;
+
+    @Test void duplicateOwnerIsRefusedAndExistingGameSurvives() {
+        var host = create();
+        var code = host.get("roomCode");
+        assertThat(db.queryForObject("select pg_try_advisory_xact_lock(78264011)",Boolean.class)).isFalse();
+        assertThat(http.exchange("/api/rooms/" + code,HttpMethod.GET,bearer(host),String.class)
+                .getStatusCode().value()).isEqualTo(200);
+    }
+
+    @Test void purgeOnlyDeletesExpiredRoomsAfterRetention() {
+        var host = create();
+        var stay = create();
+        var id = java.util.UUID.fromString(host.get("playerId").toString());
+        db.update("update rooms set status='EXPIRED', expires_at=now()-interval '23 hours' where code=?",host.get("roomCode"));
+        presence.purge();
+        assertThat(db.queryForObject("select count(*) from players where id=?",Integer.class,id)).isEqualTo(1);
+        db.update("update rooms set expires_at=now()-interval '25 hours' where code=?",host.get("roomCode"));
+        presence.purge();
+        assertThat(db.queryForObject("select count(*) from players where id=?",Integer.class,id)).isZero();
+        assertThat(db.queryForObject("select count(*) from rooms where code=?",Integer.class,stay.get("roomCode"))).isEqualTo(1);
+    }
+
+    @Test void outdatedPreparationIsFenced() {
+        var host = create();
+        String code = host.get("roomCode").toString();
+        var id = java.util.UUID.fromString(host.get("playerId").toString());
+        http.postForObject("/api/rooms/" + code + "/join", Map.of("displayName","Guest"), Map.class);
+        var old = rooms.markGameStarted(code,id);
+        games.fail(old);
+        var fresh = rooms.markGameStarted(code,id);
+        var bank = com.wordbingo.service.LlmService.offline("HARD",10,"SYNONYM",new java.util.Random(1));
+        var grid = com.wordbingo.service.GridPolicy.forCount(10).build(bank,new java.util.Random(1));
+        Boolean stale = transactions.execute(t -> store.begin(old,grid,bank,clock.now+5000));
+        assertThat(stale).isFalse();
+        games.fail(fresh);
+        assertThat(db.queryForObject("select status from rooms where code=?",String.class,code)).isEqualTo("LOBBY");
+    }
+
     @LocalServerPort int port;
 
     @Test void sharedBrowserContract() throws Exception {

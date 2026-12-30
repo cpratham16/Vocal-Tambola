@@ -46,12 +46,12 @@ public class GameStore {
                 .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "NO_GAME"));
     }
 
-    public void begin(com.wordbingo.entity.Room room, List<List<String>> grid, LlmService.WordBank bank, long deadline) {
+    public boolean begin(com.wordbingo.entity.Room room, List<List<String>> grid, LlmService.WordBank bank, long deadline) {
         int updated = db.update("""
             update rooms set status='ACTIVE',started_at=now()
             where id=? and attempt_id=? and status='PREPARING'
             """, room.getId(), room.getAttemptId());
-        if (updated == 0) return;
+        if (updated == 0) return false;
         db.update("""
             insert into game_sessions(id,room_id,grid,questions,grid_rows,grid_cols,started_at,phase,deadline_ms)
             values (?,?,?::jsonb,?::jsonb,?,?,now(),'COUNTDOWN',?)
@@ -61,5 +61,6 @@ public class GameStore {
             select ?,id from players where room_id=? and not is_kicked
             """,room.getAttemptId(),room.getId());
         if (players < 2) throw new IllegalStateException("Insufficient players");
+        return true;
     }
 }

@@ -18,13 +18,13 @@ import org.springframework.web.server.ResponseStatusException;
 @Configuration
 public class SecurityConfig {
     @Bean
-    SecurityFilterChain filterChain(HttpSecurity http, Membership membership, RateLimits limits) throws Exception {
+    SecurityFilterChain filterChain(HttpSecurity http, Membership membership, RateLimits limits, com.wordbingo.service.GameControl control) throws Exception {
         // REST uses bearer headers only. Socket authentication happens on STOMP CONNECT.
         return http.csrf(c -> c.disable())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(a -> a
                 .requestMatchers(HttpMethod.POST, "/api/rooms", "/api/rooms/*/join").permitAll()
-                .requestMatchers("/ws/**", "/error", "/health").permitAll()
+                .requestMatchers("/ws/**", "/error", "/health", "/live", "/actuator/prometheus").permitAll()
                 .anyRequest().authenticated())
             .exceptionHandling(e -> e.authenticationEntryPoint((req, res, ex) -> fail(res, 401, "UNAUTHORIZED")))
             .addFilterBefore(new OncePerRequestFilter() {
@@ -33,6 +33,10 @@ public class SecurityConfig {
                     String path = req.getRequestURI();
                     if (!path.startsWith("/api/")) {
                         chain.doFilter(req, res);
+                        return;
+                    }
+                    if (!control.isReady()) {
+                        fail(res,503,"NOT_READY");
                         return;
                     }
                     boolean create = path.equals("/api/rooms");

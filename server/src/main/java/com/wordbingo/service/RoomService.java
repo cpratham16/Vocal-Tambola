@@ -23,6 +23,7 @@ import java.util.stream.Collectors;
 public class RoomService {
 
     private final RoomRepository roomRepository;
+    private final GameControl control;
     private final PlayerRepository playerRepository;
     private final JwtUtil jwtUtil;
     private final com.wordbingo.config.SocketAccess sockets;
@@ -39,6 +40,7 @@ public class RoomService {
     @Transactional
     public Map<String, Object> createRoom(CreateRoomRequest req) {
         validate(req);
+        control.admit(true);
         String code = generateUniqueCode();
         Room room = Room.builder()
                 .code(code)
@@ -70,6 +72,7 @@ public class RoomService {
 
     @Transactional
     public Map<String, Object> joinRoom(String code, JoinRoomRequest req) {
+        control.admit(false);
         Room room = lock(code);
         if (!"LOBBY".equals(room.getStatus()))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "GAME_ALREADY_STARTED");
@@ -146,6 +149,7 @@ public class RoomService {
 
     @Transactional
     public Room markGameStarted(String code, UUID requestingPlayerId) {
+        control.admit(false);
         Room room = lock(code);
         if (!room.getHostPlayerId().equals(requestingPlayerId))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "NOT_HOST");

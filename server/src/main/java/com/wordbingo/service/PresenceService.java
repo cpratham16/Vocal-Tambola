@@ -20,6 +20,24 @@ public class PresenceService {
     private final SocketAccess sockets;
     private final SimpMessagingTemplate broker;
     private final JwtUtil jwt;
+    private final GameControl control;
+    private final io.micrometer.core.instrument.MeterRegistry metrics;
+    @org.springframework.beans.factory.annotation.Value("${app.retention-hours:0}")
+    private int retentionHours;
+
+    // Expiry ends API access. Purge is separate and opt-in for existing installations.
+    @Scheduled(fixedDelay=60000)
+    @Transactional
+    public void purge() {
+        if (!control.isReady() || retentionHours <= 0) return;
+        int removed = db.update("""
+            delete from rooms where id in (
+              select id from rooms where status='EXPIRED'
+              and expires_at <= now() - (? * interval '1 hour')
+              order by expires_at limit 100 for update skip locked)
+            """,retentionHours);
+        if (removed > 0) RoomService.afterCommit(() -> metrics.counter("game.rooms.purged").increment(removed));
+    }
 
     public Map<String,String> heartbeat(Membership.Member member) {
         db.update("update players set last_seen_at=now() where id=? and not is_kicked",member.id());
@@ -49,7 +67,7 @@ public class PresenceService {
                 select id from players where room_id=? and not is_kicked
                 and last_seen_at>=now()-interval '60 seconds' order by connected_at,id limit 1
                 """,UUID.class,roomId);
-            if (next.isEmpty()) db.update("update rooms set status='EXPIRED',host_player_id=null where id=?",roomId);
+            if (next.isEmpty()) db.update("update rooms set status='EXPIRED',expires_at=now(),host_player_id=null where id=?",roomId);
             else {
                 db.update("update players set is_host=true where id=?",next.get(0));
                 db.update("update rooms set host_player_id=? where id=?",next.get(0),roomId);
@@ -64,6 +82,7 @@ public class PresenceService {
     @Scheduled(fixedDelay=15000)
     @Transactional
     public void clean() {
+        if (!control.isReady()) return;
         db.update("update rooms set status='EXPIRED' where status in ('LOBBY','FINISHED') and expires_at<=now()");
         var stale = db.queryForList("""
             select r.code,p.id from rooms r join players p on r.id=p.room_id

@@ -17,6 +17,7 @@ public class SocketAccess implements ChannelInterceptor {
     private final Membership membership;
     private final SocketRegistry transports;
     private final RateLimits limits;
+    private final io.micrometer.core.instrument.MeterRegistry metrics;
     private final Map<String, Membership.Member> sessions = new ConcurrentHashMap<>();
 
     @Override public Message<?> preSend(Message<?> message, MessageChannel channel) {
@@ -31,6 +32,7 @@ public class SocketAccess implements ChannelInterceptor {
                 if (!limits.allow(member.getName() + ":connect", 30)) throw denied();
                 a.setUser(member);
                 sessions.put(id, member);
+                metrics.counter("game.socket.connections").increment();
             }
             case DISCONNECT, UNSUBSCRIBE -> { }
             case SUBSCRIBE, SEND -> {
