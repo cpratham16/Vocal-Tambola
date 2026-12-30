@@ -49,7 +49,8 @@ public class GameOrchestrator {
             if (!control.isReady()) return;
             var bank = banks.generateWordBank(room.getDifficulty(), room.getQuestionCount(), room.getQuestionType());
             var grid = GridPolicy.forCount(room.getQuestionCount()).build(bank, new Random());
-            if (!Boolean.TRUE.equals(tx.execute(t -> store.begin(room, grid, bank, clock.millis() + 5000)))) return;
+            if (!control.isReady() || !Boolean.TRUE.equals(tx.execute(t -> store.begin(room, grid, bank, clock.millis() + 5000)))) return;
+            metrics.counter("game.started").increment();
             notifyRoom(room.getCode(), "GAME_STARTING", room.getAttemptId(), 1);
         } catch (RuntimeException e) {
             log.warn("Game preparation failed ({})", e.getClass().getSimpleName());
@@ -87,10 +88,12 @@ public class GameOrchestrator {
 
     @Scheduled(fixedDelay = 10000)
     public void expirePreparation() {
-        db.update("""
+        if (!control.isReady()) return;
+        int expired = db.update("""
             update rooms set status='LOBBY',attempt_id=null,failure='PREPARATION_FAILED',started_at=null
             where status='PREPARING' and started_at < now() - interval '45 seconds'
             """);
+        if (expired > 0) metrics.counter("game.preparation.failures").increment(expired);
     }
 
     public void advance(String code) {
@@ -125,12 +128,12 @@ public class GameOrchestrator {
     public Receipt receiveAnswer(String code, UUID player, Answer command) {
         if (!control.isReady()) return new Receipt(command.commandId(),false,"NOT_READY");
         Receipt receipt = tx.execute(t -> {
-            var game = store.get(code,true);
+            var game = store.forAnswer(code);
             UUID id = command.commandId();
             if (id == null || command.cellIndex() == null || !game.id().equals(command.sessionId()) ||
                 !Boolean.TRUE.equals(db.queryForObject("""
                     select exists(select 1 from player_scores s join players p on p.id=s.player_id
-                    where s.session_id=? and s.player_id=? and not p.is_kicked)
+                    where s.session_id=? and s.player_id=? and not p.is_kicked for update of s)
                     """,Boolean.class,game.id(),player)))
                 return new Receipt(id,false,"INVALID_SESSION");
             var previous = db.queryForList("""

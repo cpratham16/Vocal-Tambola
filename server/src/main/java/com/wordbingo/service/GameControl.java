@@ -4,6 +4,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
@@ -17,6 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 @Component
 public class GameControl {
     private final JdbcTemplate db;
+    private final ConfigurableApplicationContext context;
     private final int maxRooms;
     private final String drainFile;
     private final AtomicInteger active = new AtomicInteger();
@@ -25,11 +27,12 @@ public class GameControl {
     private volatile Connection lease;
     private volatile boolean ready;
 
-    public GameControl(JdbcTemplate db, MeterRegistry meters,
+    public GameControl(JdbcTemplate db, MeterRegistry meters, ConfigurableApplicationContext context,
                        @Value("${app.max-rooms:100}") int maxRooms,
                        @Value("${app.drain-file:}") String drainFile) {
         if (maxRooms < 1) throw new IllegalArgumentException("Invalid room limit");
         this.db = db;
+        this.context = context;
         this.maxRooms = maxRooms;
         this.drainFile = drainFile;
         this.meters = meters;
@@ -76,19 +79,27 @@ public class GameControl {
         try {
             if (!lease.isValid(2)) ready = false;
         } catch (SQLException e) { ready = false; }
-        if (ready) {
-            open.set(countOpen());
-            active.set(db.queryForObject("select count(*) from rooms where status in ('ACTIVE','PREPARING')",Integer.class));
+        if (!ready) {
+            // Closing the application lets Compose start a new owner and reconcile interrupted games.
+            // Use a separate thread because shutdown also waits for scheduled tasks to finish.
+            org.slf4j.LoggerFactory.getLogger(GameControl.class).error("Game ownership lost, shutting down");
+            new Thread(context::close, "ownership-lost").start();
+            return;
         }
+        open.set(countOpen());
+        active.set(db.queryForObject("select count(*) from rooms where status in ('ACTIVE','PREPARING')",Integer.class));
     }
 
     @PreDestroy public synchronized void release() throws SQLException {
         ready = false;
         if (lease != null) {
-            try (Connection conn = lease; var query = conn.createStatement()) {
-                query.execute("select pg_advisory_unlock(78264011)");
-            }
-            lease = null;
+            try (Connection conn = lease) {
+                if (conn.isValid(2)) {
+                    try (var query = conn.createStatement()) {
+                        query.execute("select pg_advisory_unlock(78264011)");
+                    }
+                }
+            } finally { lease = null; }
         }
     }
 }

@@ -1,6 +1,6 @@
 # Local release verification and rollout limits
 
-The default target is a single-instance, loopback-only staging stack. Do not point a second instance at the same database. Startup reconciliation aborts interrupted games.
+For the single-host HTTPS release, see the [production runbook](production.md). The stack described here is for local HTTP staging. Do not point a second instance at the same database. Startup reconciliation aborts interrupted games.
 
 ## Run an isolated stack
 
@@ -15,7 +15,7 @@ Open http://localhost:8181. Caddy serves the SPA and forwards the API, health an
 
 For the optional model provider, supply an independent random BANK_TOKEN and a GROQ_API_KEY through the process environment, then add `--profile ai` before `up`. Only the adapter receives the model key. Offline is the default. An unavailable provider falls back to the bundled bank. No Redis is required.
 
-Use this localhost configuration only for local evaluation. A hosted pilot needs HTTPS and WSS at a trusted ingress, restricted forwarded headers, a deployment-specific APP_ORIGINS allowlist, restricted database credentials and an agreed deletion policy. Avoid logging secrets, raw provider responses and rosters. Keep backups private.
+Use this localhost configuration only for local evaluation. The production Compose file supplies HTTPS, same-origin WSS, a restricted database account and the agreed retention period. Avoid logging secrets, raw provider responses and rosters. Keep backups private.
 
 ## Migration and rollback
 

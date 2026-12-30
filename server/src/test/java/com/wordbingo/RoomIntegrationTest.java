@@ -144,8 +144,11 @@ class RoomIntegrationTest {
             if (i==1 || i==3) {
                 var cmd = new com.wordbingo.service.GameOrchestrator.Answer(game.id(),i,
                         game.cells().indexOf(bank.questions().get(i-1).answer()),java.util.UUID.randomUUID());
-                assertThat(games.receiveAnswer(code,hostId,cmd).accepted()).isTrue();
-                assertThat(games.receiveAnswer(code,hostId,cmd).accepted()).isTrue();
+                // Duplicate frames for the same player must serialize even with shared round locks.
+                var first = CompletableFuture.supplyAsync(() -> games.receiveAnswer(code,hostId,cmd));
+                var retry = CompletableFuture.supplyAsync(() -> games.receiveAnswer(code,hostId,cmd));
+                assertThat(first.join().accepted()).isTrue();
+                assertThat(retry.join().accepted()).isTrue();
                 assertThat(games.receiveAnswer(code,hostId,new com.wordbingo.service.GameOrchestrator.Answer(
                         game.id(),i,0,java.util.UUID.randomUUID())).accepted()).isFalse();
                 var state = http.exchange(path+"/state",HttpMethod.GET,bearer(guest),String.class).getBody();

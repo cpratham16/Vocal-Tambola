@@ -1,0 +1,91 @@
+# Single-host release. Only Caddy publishes ports.
+name: wordbingo
+x-logging: &logging
+  driver: local
+  options: {max-size: "10m", max-file: "3"}
+services:
+  db:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_DB: wordbingo
+      POSTGRES_USER: bootstrap
+      POSTGRES_PASSWORD_FILE: /run/secrets/DB_ADMIN_PASS
+    secrets: [DB_ADMIN_PASS, DB_PASS]
+    volumes:
+      - games:/var/lib/postgresql/data
+      - ./deployment/init-role.sh:/docker-entrypoint-initdb.d/10-role.sh:ro
+    networks: [storage]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bootstrap -d wordbingo -h 127.0.0.1"]
+      interval: 4s
+      timeout: 3s
+      retries: 30
+  app:
+    image: wordbingo-backend:${RELEASE_ID:?Set RELEASE_ID to a release tag}
+    build: ./server
+    restart: unless-stopped
+    stop_grace_period: 45s
+    logging: *logging
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    pids_limit: 320
+    networks: [ingress, storage]
+    depends_on:
+      db: {condition: service_healthy}
+    secrets: [DB_PASS, JWT_SECRET]
+    volumes:
+      - ${RUNTIME_DIR:?Set RUNTIME_DIR}/control:/run/wordbingo:ro
+    environment:
+      SPRING_CONFIG_IMPORT: configtree:/run/secrets/
+      DB_URL: jdbc:postgresql://db:5432/wordbingo
+      DB_USER: wordbingo
+      APP_ORIGINS: https://${SITE_DOMAIN:?Set SITE_DOMAIN}
+      SERVER_FORWARD_HEADERS_STRATEGY: native
+      APP_RETENTIONHOURS: "24"
+      APP_MAXROOMS: ${MAX_ROOMS:-1}
+      APP_MAXSOCKETS: ${MAX_SOCKETS:-64}
+      APP_DRAINFILE: /run/wordbingo/drain
+      MANAGEMENT_SERVER_PORT: "9090"
+      JAVA_TOOL_OPTIONS: "-XX:ActiveProcessorCount=4 -XX:+ExitOnOutOfMemoryError"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+  web:
+    image: wordbingo-web:${RELEASE_ID:?Set RELEASE_ID}
+    build: ./client
+    restart: unless-stopped
+    logging: *logging
+    networks: [ingress]
+    depends_on:
+      app: {condition: service_healthy}
+    environment:
+      SITE_ADDRESS: https://${SITE_DOMAIN:?Set SITE_DOMAIN}
+    ports:
+      - "${HTTP_BIND:-80}:80"
+      - "${HTTPS_BIND:-443}:443"
+    volumes:
+      - certificates:/data
+      - caddy_config:/config
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:2019/config/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+networks:
+  ingress: {}
+  storage: {internal: true}
+volumes:
+  games:
+  certificates:
+  caddy_config:
+secrets:
+  DB_ADMIN_PASS: {file: "${RUNTIME_DIR:?Set RUNTIME_DIR}/DB_ADMIN_PASS"}
+  DB_PASS: {file: "${RUNTIME_DIR:?Set RUNTIME_DIR}/DB_PASS"}
+  JWT_SECRET: {file: "${RUNTIME_DIR:?Set RUNTIME_DIR}/JWT_SECRET"}

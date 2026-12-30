@@ -19,7 +19,8 @@ Create and join return a bearer token, roomCode, playerId and isHost. A token id
 | DELETE /api/rooms/{code}/players/{id} | Host removes another member from this lobby or match. |
 | GET /api/game/{code}/state | Session, phase, revision, serverTime and deadline in epoch ms, currentRound, totalRounds, totalSec, grid, currentQuestion and optional private myCell. |
 | GET /api/game/{code}/results | After completion only. Returns scores, grid, questions with definitions and examples, and the caller's attempts. |
-| GET /health | Local readiness including database connectivity. |
+| GET /health | Database and ownership readiness. Returns ready or draining, or an error when unavailable. |
+| GET /live | Process liveness independent of database and ownership. |
 
 ## Messaging
 
@@ -35,4 +36,4 @@ After five seconds of COUNTDOWN, each ROUND_ACTIVE accepts the first valid selec
 
 ## Operational assumptions
 
-Run one Spring instance. PostgreSQL is authoritative for room, session, command, response and score state. The server aborts interrupted active games on restart and reopens their rooms. A browser refresh can resume an active session. Finished games are retrievable until room expiry. Expiry blocks access but does not purge records. A retention schedule, production load limits, failover and a privacy review are required before public rollout.
+Run one Spring instance. PostgreSQL is authoritative for room, session, command, response and score state. The server aborts interrupted active games on restart and reopens their rooms. A browser refresh can resume an active session. Finished games are retrievable until room expiry. Expiry blocks access. In production an hourly retention setting of 24 enables deletion of expired rooms and related history. A task runs every minute and purges up to 100 rooms per pass. Outside production, `app.retention-hours` defaults to zero and disables deletion. See the [production runbook](production.md) for limits, startup ownership, backup handling and restart behavior.

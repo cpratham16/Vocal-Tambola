@@ -18,6 +18,11 @@ coverage/
 *.dump
 *.backup
 secrets/
+DB_ADMIN_PASS
+DB_PASS
+JWT_SECRET
+BANK_TOKEN
+GROQ_API_KEY
 *.envrc
 *.crt
 *.p8

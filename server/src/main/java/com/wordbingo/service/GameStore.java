@@ -35,10 +35,20 @@ public class GameStore {
     }
 
     public Match get(String code, boolean lock) {
+        return readMatch(code, lock ? " for update of r,g" : "");
+    }
+
+    // Concurrent answers may share the round. Closing the round or removing a member
+    // still needs an exclusive lock and will wait for accepted answers to commit.
+    public Match forAnswer(String code) {
+        return readMatch(code, " for share of r,g");
+    }
+
+    private Match readMatch(String code, String locking) {
         return db.query("""
                 select g.*, r.time_per_question from rooms r join game_sessions g on g.id=r.attempt_id
                 where r.code=?
-                """ + (lock ? " for update of r,g" : ""), (rs,n) ->
+                """ + locking, (rs,n) ->
                 new Match(rs.getObject("id", UUID.class), code, rs.getString("phase"), rs.getInt("current_round"),
                     rs.getLong("deadline_ms"), rs.getLong("revision"), rs.getInt("time_per_question"),
                     read(rs.getString("grid"), new TypeReference<>() {}),

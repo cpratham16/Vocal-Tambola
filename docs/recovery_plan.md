@@ -8,16 +8,26 @@ The checklist below is the original acceptance plan. This table records the impl
 
 | Phase | Implemented and exercised | Remaining work |
 |---|---|---|
-| R0 | Sanitized source import, locked installs, CI, ESLint, Vitest, Node and Spring tests, Flyway and STOMP smoke coverage | Continue migrating historical drafts to shared executable contract fixtures |
-| R1 | Room-bound authentication, subscription and send authorization, rate limits, membership revocation, host transfer, serialized last-seat and double-start tests | Exercise shared-IP limits under load and add negative STOMP integration coverage |
-| R2 | Versioned offline vocabulary, optional authenticated adapter, validated boards, 45 configurations × 20 seeds, malformed response tests | Human editorial review, live provider and cache outage testing |
-| R3 | Database-backed scheduled phases, first-selection lock, private receipts, deadline tests, interrupted-session policy | Failover and fault-injection drills |
-| R4 | Committed history, standings, Bingo, misses, private review, idempotent close and simultaneous Bingo tested. A PostgreSQL 17 dump, restore and Spring restart preserved two completed matches, four ranked scores and 40 turns | Repeat restore on the intended hosting platform |
-| R5 | Snapshot reconciliation, reloads, presence, lobby exit, moderator controls, replay state reset and real two-browser match | Explicit network drop, removal during play and full second-game browser coverage |
-| R6 | Accessible labels, landmarks, disabled controls, contrast, keyboard and axe checks, small-screen Playwright flow | Manual screen reader, 200% zoom, landscape and 40-person classroom review |
-| R7 | Local release images, single-instance Compose, Caddy routing, readiness and rollback instructions | Hosted TLS, telemetry, retention/deletion policy, load limits and hosted rollback drills |
+| R0 | Sanitized source, locked installs, Spring Boot 4, shared room contract, CI, full history and local secret checks | Expand executable fixtures beyond the room contract |
+| R1 | Room-specific authorization, cross-room and invalid frame tests, immediate socket revocation, shared-IP limits, serialized last seat and double start | Verify limits with the pilot network topology |
+| R2 | Offline vocabulary, 45 configurations × 20 seeds, optional adapter with HTTP provider and cache fault tests | Human editorial review and optional live provider cost validation |
+| R3 | Single-owner PostgreSQL guard, fenced starts, timed phases, parallel answers with idempotent retries, interruption recovery | Distributed failover and crash-safe active game resume remain outside this single-host release |
+| R4 | Rankings, Bingo, committed review, expiry and scheduled deletion. A PostgreSQL 17 restore preserved two games, four scores and 40 turns. The Docker rehearsal restores a PostgreSQL 15 copy including 40 simultaneous answers | Verify backups on the actual host |
+| R5 | Reconciliation, reload, offline recovery, removal during play, handover and replay through two real ten-round matches | Monitor reconnects during a hosted pilot |
+| R6 | Local fonts, form errors, keyboard, axe, 320/375 px views, landscape, simulated 200% zoom, clipboard fallback and a 40-person lobby | Manual assistive technology and physical device pass |
+| R7 | [Single-host release](production.md), local TLS and WSS, private metrics, admission, drain, restart, restore and 24-hour production retention after expiry | Public domain and certificate, monitored pilot, rollback on the target host and larger load trials |
 
-The original estimate covers the entire acceptance plan. Production readiness and the scale targets remain unverified.
+### Classroom measurement
+
+One local Docker Desktop run used 40 synthetic clients in one room with the built-in bank. The answer path now takes shared round locks and serializes only competing submissions by the same player. The preceding run with exclusive round locks had a 390 ms p95 acknowledgement time. These are single bursts with cold application paths. They are not a sustained capacity estimate.
+
+| Operation (ms) | p50 | p95 | p99 | Maximum |
+|---|---:|---:|---:|---:|
+| Parallel HTTPS snapshots | 136 | 157 | 158 | 158 |
+| Countdown deadline to WSS round signal | 93 | 95 | 95 | 95 |
+| Send answer to private WSS receipt | 225 | 236 | 238 | 238 |
+
+All 40 receipts matched their commands and 40 responses were persisted. The signal does not include the browser's subsequent snapshot fetch or rendering. The 200 ms goal remains open. Run `node scripts/rehearse-release.mjs` on the intended host before raising the default one-room cap. Public release and the PRD's scale goals require separate validation.
 
 ## First milestone
 

@@ -3,7 +3,7 @@ import { readFileSync, existsSync } from 'node:fs'
 
 const git = (...args) => execFileSync('git', args, { maxBuffer: 32 * 1024 * 1024 })
 const files = git('ls-files', '-z').toString().split('\0').filter(Boolean)
-const blocked = /(^|\/)([^/]*\.env[^/]*|\.npmrc|id_rsa|id_ed25519|secrets|node_modules|target|dist|\.review)(\/|$)|\.(pem|pfx|key|p12|jks|keystore|dump|backup|crt|p8|kdbx|tfstate.*)$/i
+const blocked = /(^|\/)([^/]*\.env[^/]*|\.npmrc|id_rsa|id_ed25519|secrets|DB_ADMIN_PASS|DB_PASS|JWT_SECRET|BANK_TOKEN|GROQ_API_KEY|node_modules|target|dist|\.review)(\/|$)|\.(pem|pfx|key|p12|jks|keystore|dump|backup|crt|p8|kdbx|tfstate.*)$/i
 const history = git('log', '--all', '--format=', '--name-only', '-z').toString().split('\0')
 if (history.some(path => blocked.test(path))) throw Error('Blocked path in Git history')
 const secrets = new Set()

@@ -69,7 +69,7 @@ public class SocketAccess implements ChannelInterceptor {
     }
 
     @EventListener public void disconnected(SessionDisconnectEvent event) {
-        sessions.remove(event.getSessionId());
+        if (sessions.remove(event.getSessionId()) != null) metrics.counter("game.socket.disconnects").increment();
     }
 
     private AccessDeniedException denied() { return new AccessDeniedException("Access denied"); }

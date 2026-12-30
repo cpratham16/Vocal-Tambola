@@ -2,9 +2,11 @@
 
 Multiplayer synonym and antonym Bingo. This repository is called Vocal-Tambola. See the [audit](docs/repository_audit.md) and [delivery plan](docs/recovery_plan.md) for the original prototype and recovery milestones.
 
-**Current implementation** — One Spring instance handles rooms, timed turns, Bingo, rankings and personal vocabulary reviews. PostgreSQL stores accepted answers and results. The built-in word bank supports all 45 mode combinations without Redis or a model key. See the [runtime contract](docs/runtime.md) and [staging guide](docs/operations.md).
+**Current implementation** — One Spring instance handles rooms, timed turns, Bingo, rankings and personal vocabulary reviews. PostgreSQL stores accepted answers and results. The built-in word bank supports all 45 mode combinations without Redis or a model key. See the [runtime contract](docs/runtime.md) and [operations guide](docs/operations.md).
 
-For the containerized option, set the two environment variables below and run `docker compose -f compose.stack.yml -p wordbingo-local up --build --wait`. Open http://localhost:8181.
+**Single-host release** — Follow [production setup](docs/production.md) for Docker Compose, HTTPS on your domain, off-repository credentials, private metrics, backup and rollback. The production profile purges records 24 hours after expiry. Run `node scripts/rehearse-release.mjs` with Docker and Node 26 to verify a disposable installation locally.
+
+For the local HTTP option, set the two environment variables below and run `docker compose -f compose.stack.yml -p wordbingo-local up --build --wait`. Open http://localhost:8181.
 
 ## Local setup
 
@@ -28,7 +30,7 @@ For local AI generation, provide the same random `BANK_TOKEN` to Spring and the 
 ## Checks
 
 - Client — `cd client`, `npm ci`, `npm run lint`, `npm test`, `npm run build`.
-- Browser — with Spring running against a test database and port 5173 free, run `npx playwright install chromium` and `npm run e2e` in `client`. Set `BROWSER_CHANNEL=chrome` to use installed Chrome. This plays a real ten-round match and takes a few minutes.
+- Browser — with Spring running against a test database and port 5173 free, run `npx playwright install chromium` and `npm run e2e` in `client`. Set `BROWSER_CHANNEL=chrome` to use installed Chrome. This plays two real ten-round matches, exercises a full lobby and takes about five minutes.
 - Word-bank adapter — `cd mcp-server`, `npm ci`, `npm test`. It reads local configuration with dotenv. Groq is optional.
 - Backend — `mvn -f server/pom.xml verify`. For database tests set `RUN_DB_TESTS=true` and provide a disposable PostgreSQL database and the environment above. Never point tests at shared data.
 - Publication — `node scripts/check-index.mjs` inspects staged paths and compares sensitive local configuration values without printing them. Also scan the commit range with Gitleaks before pushing.
