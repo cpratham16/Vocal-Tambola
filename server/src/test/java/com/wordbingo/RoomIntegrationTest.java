@@ -186,6 +186,60 @@ class RoomIntegrationTest {
         assertThat(roster).contains("Successor","\"isHost\":true").doesNotContain("\"Host\"");
     }
 
+    private WebSocket connect(BlockingQueue<String> frames, String credential) throws Exception {
+        var ws = HttpClient.newHttpClient().newWebSocketBuilder()
+                .buildAsync(URI.create("ws://127.0.0.1:" + port + "/ws/websocket"), new WebSocket.Listener() {
+                    public CompletionStage<?> onText(WebSocket socket, CharSequence data, boolean last) {
+                        frames.add(data.toString());
+                        socket.request(1);
+                        return null;
+                    }
+                    public CompletionStage<?> onClose(WebSocket socket, int status, String reason) {
+                        frames.add("CLOSED");
+                        return null;
+                    }
+                }).get(10, TimeUnit.SECONDS);
+        ws.sendText("CONNECT\naccept-version:1.2\nhost:localhost\n" + credential + "\n\0", true).join();
+        return ws;
+    }
+
+    @Test void brokerRequiresMembershipOnConnectSubscribeAndSend() throws Exception {
+        var responses = new LinkedBlockingQueue<String>();
+        var anonymous = connect(responses, "");
+        try {
+            assertThat(responses.poll(5, TimeUnit.SECONDS)).matches("(?s)^(ERROR|CLOSED).*");
+        } finally { anonymous.abort(); }
+
+        var member = create();
+        String other = create().get("roomCode").toString();
+        for (String frame : java.util.List.of(
+                "SUBSCRIBE\nid:other\ndestination:/topic/game/" + other + "\n\n\0",
+                "SEND\ndestination:/app/game/" + other + "/answer\n\n{}\0",
+                "SEND\ndestination:/topic/game/" + member.get("roomCode") + "\n\n{}\0")) {
+            var frames = new LinkedBlockingQueue<String>();
+            var socket = connect(frames, "Authorization:Bearer " + member.get("token") + "\n");
+            try {
+                assertThat(frames.poll(5, TimeUnit.SECONDS)).startsWith("CONNECTED");
+                socket.sendText(frame, true).join();
+                assertThat(frames.poll(5, TimeUnit.SECONDS)).matches("(?s)^(ERROR|CLOSED).*");
+            } finally { socket.abort(); }
+        }
+    }
+
+    @Test void removalClosesExistingTransport() throws Exception {
+        var host = create();
+        var path = "/api/rooms/" + host.get("roomCode");
+        var guest = http.postForObject(path + "/join",Map.of("displayName","Visitor"), Map.class);
+        var frames = new LinkedBlockingQueue<String>();
+        var ws = connect(frames, "Authorization:Bearer " + guest.get("token") + "\n");
+        try {
+            assertThat(frames.poll(5, TimeUnit.SECONDS)).startsWith("CONNECTED");
+            assertThat(http.exchange(path + "/players/" + guest.get("playerId"), HttpMethod.DELETE,
+                    bearer(host),String.class).getStatusCode().value()).isEqualTo(204);
+            assertThat(frames.poll(5, TimeUnit.SECONDS)).isEqualTo("CLOSED");
+        } finally { ws.abort(); }
+    }
+
     @Test void receivesJoinOnRealSubscription() throws Exception {
         var host = create();
         var code = host.get("roomCode");

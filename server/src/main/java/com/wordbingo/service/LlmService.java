@@ -2,7 +2,6 @@ package com.wordbingo.service;
 
 import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -16,11 +15,15 @@ import java.util.*;
 
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class LlmService {
     private final WebClient.Builder webClientBuilder;
     private final StringRedisTemplate redis;
     private final ObjectMapper json;
+    private final io.micrometer.core.instrument.MeterRegistry metrics;
+
+    private void count(String outcome) {
+        metrics.counter("game.bank","outcome",outcome).increment();
+    }
     @Value("${app.mcp.url}") private String url;
     @Value("${BANK_TOKEN:}") private String token;
     @Value("${BANK_CACHE:false}") private boolean cache;
@@ -31,13 +34,20 @@ public class LlmService {
     private record Response(WordBank content) {}
 
     public WordBank generateWordBank(String difficulty, int count, String type) {
-        if (token.isBlank()) return offline(difficulty, count, type, new Random());
+        if (token.isBlank()) {
+            count("offline");
+            return offline(difficulty, count, type, new Random());
+        }
         String key = "wbank:v2:" + difficulty + ":" + count + ":" + type;
         if (cache) {
             try {
                 var saved = redis.opsForValue().get(key);
-                if (saved != null) return validate(json.readValue(saved, WordBank.class), count, type);
-            } catch (Exception ignored) { log.warn("Ignoring unavailable or invalid word cache"); }
+                if (saved != null) {
+                    var hit = validate(json.readValue(saved, WordBank.class), count, type);
+                    count("hit");
+                    return hit;
+                }
+            } catch (Exception ignored) { count("cache_read_error"); }
         }
         WordBank bank;
         try {
@@ -50,12 +60,13 @@ public class LlmService {
                     .retrieve().bodyToMono(Response.class).block(Duration.ofSeconds(12));
             bank = validate(Objects.requireNonNull(result).content(), count, type);
         } catch (RuntimeException ignored) {
-            log.warn("Using offline vocabulary after generation failed validation or timed out");
+            count("fallback");
             return offline(difficulty, count, type, new Random());
         }
+        count("generated");
         if (cache) {
             try { redis.opsForValue().set(key, json.writeValueAsString(bank), Duration.ofHours(1)); }
-            catch (Exception ignored) { log.warn("Could not cache validated bank"); }
+            catch (Exception ignored) { count("cache_write_error"); }
         }
         return bank;
     }

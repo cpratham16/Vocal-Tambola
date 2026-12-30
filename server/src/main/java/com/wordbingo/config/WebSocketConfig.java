@@ -14,6 +14,7 @@ import org.springframework.web.socket.config.annotation.*;
 @RequiredArgsConstructor
 public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private final SocketAccess access;
+    private final SocketRegistry sockets;
     @Value("${app.origins:http://localhost:5173,http://127.0.0.1:5173}")
     private String[] origins;
 
@@ -40,6 +41,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         });
     }
     @Override public void configureWebSocketTransport(WebSocketTransportRegistration transport) {
+        transport.addDecoratorFactory(sockets::decorate);
         transport.setMessageSizeLimit(8192).setTimeToFirstMessage(10000);
     }
 }

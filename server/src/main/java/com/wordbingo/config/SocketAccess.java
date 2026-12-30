@@ -15,6 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @RequiredArgsConstructor
 public class SocketAccess implements ChannelInterceptor {
     private final Membership membership;
+    private final SocketRegistry transports;
     private final RateLimits limits;
     private final Map<String, Membership.Member> sessions = new ConcurrentHashMap<>();
 
@@ -24,7 +25,9 @@ public class SocketAccess implements ChannelInterceptor {
         String id = a.getSessionId();
         switch (a.getCommand()) {
             case CONNECT, STOMP -> {
-                var member = membership.authenticate(a.getFirstNativeHeader("Authorization"));
+                String authorization = a.getFirstNativeHeader("Authorization");
+                a.removeNativeHeader("Authorization");
+                var member = membership.authenticate(authorization);
                 if (!limits.allow(member.getName() + ":connect", 30)) throw denied();
                 a.setUser(member);
                 sessions.put(id, member);
@@ -51,7 +54,16 @@ public class SocketAccess implements ChannelInterceptor {
     }
 
     public void revoke(UUID playerId) {
-        sessions.values().removeIf(m -> m.id().equals(playerId));
+        sessions.forEach((id, m) -> {
+            if (m.id().equals(playerId) && sessions.remove(id, m)) transports.close(id);
+        });
+    }
+
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay=30000)
+    void closeExpired() {
+        sessions.forEach((id, m) -> {
+            if (m.expired() && sessions.remove(id,m)) transports.close(id);
+        });
     }
 
     @EventListener public void disconnected(SessionDisconnectEvent event) {
