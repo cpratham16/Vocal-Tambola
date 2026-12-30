@@ -39,11 +39,23 @@ public class PresenceService {
         if (removed > 0) RoomService.afterCommit(() -> metrics.counter("game.rooms.purged").increment(removed));
     }
 
-    public Map<String,String> heartbeat(Membership.Member member) {
-        db.update("update players set last_seen_at=now() where id=? and not is_kicked",member.id());
-        if (member.expiry().isAfter(Instant.now().plusSeconds(600))) return Map.of();
-        var host = db.queryForObject("select is_host from players where id=?",Boolean.class,member.id());
-        return Map.of("token",jwt.generate(member.id(),member.room(),Boolean.TRUE.equals(host)));
+    public Map<String,Object> heartbeat(Membership.Member member) {
+        // One small response lets connected players detect dropped events without
+        // continually reloading every player's name, the board and the questions.
+        var rows = db.queryForList("""
+            update players p set last_seen_at=now()
+            from rooms r left join game_sessions g on g.id=r.attempt_id
+            where p.id=? and not p.is_kicked and p.room_id=r.id and r.code=? and r.status<>'EXPIRED'
+            returning p.is_host, r.status, r.attempt_id as "sessionId", g.revision,
+                (select count(*) from players x where x.room_id=r.id and not x.is_kicked) as "playerCount"
+            """,member.id(),member.room());
+        if (rows.isEmpty()) throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.FORBIDDEN, "MEMBERSHIP_REQUIRED");
+        var state = rows.get(0);
+        boolean host = Boolean.TRUE.equals(state.remove("is_host"));
+        if (!member.expiry().isAfter(Instant.now().plusSeconds(600)))
+            state.put("token",jwt.generate(member.id(),member.room(),host));
+        return state;
     }
 
     @Transactional

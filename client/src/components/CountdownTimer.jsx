@@ -1,4 +1,3 @@
-import { motion } from 'framer-motion'
 import { clsx } from 'clsx'
 
 export default function CountdownTimer({ remaining, total }) {
@@ -10,10 +9,9 @@ export default function CountdownTimer({ remaining, total }) {
     return (
         <div className="w-full">
             <div className="w-full h-2.5 bg-rule border-b-2 border-ink relative overflow-hidden rounded-none">
-                <motion.div
-                    className={clsx('h-full', barColor, isLow && 'animate-pulse')}
-                    animate={{ width: `${pct * 100}%` }}
-                    transition={{ ease: 'linear', duration: 1 }}
+                <div
+                    className={clsx('h-full origin-left transition-transform duration-1000 ease-linear', barColor, isLow && 'animate-pulse')}
+                    style={{ transform: `scaleX(${pct})` }}
                 />
             </div>
             <p className={clsx(

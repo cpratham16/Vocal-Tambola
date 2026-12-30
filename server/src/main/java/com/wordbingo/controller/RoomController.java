@@ -22,7 +22,7 @@ public class RoomController {
     private final com.wordbingo.service.PresenceService presence;
 
     @PostMapping("/{code}/presence")
-    public Map<String,String> presence(Authentication auth) {
+    public Map<String,Object> presence(Authentication auth) {
         return presence.heartbeat((com.wordbingo.config.Membership.Member) auth.getPrincipal());
     }
 

@@ -14,7 +14,7 @@ Create and join return a bearer token, roomCode, playerId and isHost. A token id
 | POST /api/rooms/{code}/join | 200. Send displayName. Names have 2–20 trimmed characters. |
 | GET /api/rooms/{code} | Settings, LOBBY/PREPARING/ACTIVE/FINISHED status, members with isHost, sessionId and optional failure. |
 | POST /api/rooms/{code}/start | Host only, minimum two members. 202 with attemptId. Preparation failure returns the room to the lobby. |
-| POST /api/rooms/{code}/presence | Refresh presence while the tab is active. The browser calls this roughly every 20 seconds. |
+| POST /api/rooms/{code}/presence | Update last seen. Returns status, sessionId, revision, playerCount and an optional replacement token. In an active match the client compares these values with its local state before requesting a full snapshot. |
 | POST /api/rooms/{code}/leave | Leave the lobby. Transfer the host role to the oldest present member. |
 | DELETE /api/rooms/{code}/players/{id} | Host removes another member from this lobby or match. |
 | GET /api/game/{code}/state | Session, phase, revision, serverTime and deadline in epoch ms, currentRound, totalRounds, totalSec, grid, currentQuestion and optional private myCell. |
@@ -24,7 +24,7 @@ Create and join return a bearer token, roomCode, playerId and isHost. A token id
 
 ## Messaging
 
-Connect through SockJS at `/ws`. Subscribe to `/topic/room/{code}` and `/topic/game/{code}`. A room or game event signals a change. Refresh from the member endpoints on connect, change or reconnection. The browser serializes reads, coalesces invalidations, discards older game revisions and reconciles every four seconds. Subscribe to `/user/queue/receipts` for command outcomes.
+Connect through SockJS at `/ws`. Subscribe to `/topic/room/{code}` and `/topic/game/{code}`. Room membership changes, game start, completion and reconnection trigger authenticated reads. ROUND_ACTIVE and ROUND_END carry the current clue, currentRound, deadline, serverTime, revision and sessionId. The client applies only consecutive revisions for its session, ignores older ones and fetches a snapshot on missing or malformed updates. Only a matching private receipt can confirm a pending selection. A late snapshot cannot erase an acknowledged selection. The browser serializes reads and checks healthy games at staggered 12–20 second intervals. It checks more often during a connection problem, a missed deadline or a pending answer. Subscribe to `/user/queue/receipts` for command outcomes.
 
 Send `{sessionId,round,cellIndex,commandId}` to `/app/game/{code}/answer`. The index is zero-based in row-major order. Rounds start at one. Both IDs are UUIDs. Retry an unconfirmed selection with its original commandId while the same round remains open. A private receipt contains commandId, accepted and reason. No correct answers or rankings appear in public progress events.
 

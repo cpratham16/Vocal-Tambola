@@ -25,6 +25,7 @@ public class GameOrchestrator {
     private final TransactionTemplate tx;
     private final SimpMessagingTemplate broker;
     private final Clock clock;
+    private final java.util.concurrent.ExecutorService roundWorkers;
     private final GameControl control;
     private final io.micrometer.core.instrument.MeterRegistry metrics;
 
@@ -73,17 +74,25 @@ public class GameOrchestrator {
         broker.convertAndSend("/topic/game/" + code, (Object) Map.of("event",event,"sessionId",id,"revision",version));
     }
 
-    @Scheduled(fixedDelay = 100)
+    @Scheduled(fixedDelay = 40)
     public void tick() {
         if (!control.isReady()) return;
         var due = db.queryForList("""
             select r.code from game_sessions g join rooms r on r.attempt_id=g.id
             where g.ended_at is null and g.deadline_ms<=?
+            order by g.deadline_ms limit 32
             """, String.class, clock.millis());
-        for (String code : due) {
+        if (due.isEmpty()) return;
+        // Wait for this bounded batch so a slow transition is never queued twice.
+        var jobs = due.stream().map(code -> java.util.concurrent.CompletableFuture.runAsync(() -> {
+            if (!control.isReady()) return;
             try { advance(code); }
-            catch (RuntimeException ex) { log.error("Round transition failed ({})",ex.getClass().getSimpleName()); }
-        }
+            catch (RuntimeException ex) {
+                metrics.counter("game.transition.failures").increment();
+                log.error("Round transition failed ({})",ex.getClass().getSimpleName());
+            }
+        }, roundWorkers)).toArray(java.util.concurrent.CompletableFuture<?>[]::new);
+        java.util.concurrent.CompletableFuture.allOf(jobs).join();
     }
 
     @Scheduled(fixedDelay = 10000)
@@ -107,20 +116,31 @@ public class GameOrchestrator {
             if (closing) scores.close(game, finished);
             String next = finished ? "GAME_END" : closing ? "ROUND_END" : "ROUND_ACTIVE";
             long deadline = finished ? 0 : clock.millis() + (closing ? 2000 : game.seconds() * 1000L);
+            int round = game.round() + (closing ? 0 : 1);
             db.update("""
                 update game_sessions set phase=?,current_round=?,deadline_ms=?,revision=revision+1,
                     ended_at=case when ? then now() end where id=?
-                """,next,game.round() + (closing ? 0 : 1),deadline,finished,game.id());
+                """,next,round,deadline,finished,game.id());
             if (finished) db.update("""
                 update rooms set status='FINISHED',ended_at=now(),expires_at=now()+interval '2 hours'
                 where attempt_id=?
                 """,game.id());
             RoomService.afterCommit(() -> {
-                if (finished) metrics.counter("game.completed").increment();
-                notifyRoom(code,next,game.id(),game.revision()+1);
+                if (finished) {
+                    metrics.counter("game.completed").increment();
+                    notifyRoom(code,next,game.id(),game.revision()+1);
+                } else {
+                    var phase = new Phase(next,game.id(),game.revision()+1,round,deadline,
+                            clock.millis(),game.clue(round));
+                    broker.convertAndSend("/topic/game/" + code, phase);
+                }
             });
         });
     }
+
+    // Public progress contains only the current clue. Choices and results stay private.
+    public record Phase(String event, UUID sessionId, long revision, int currentRound, long deadline,
+                        long serverTime, Map<String,String> currentQuestion) {}
 
     public record Answer(UUID sessionId, int round, Integer cellIndex, UUID commandId) {}
     public record Receipt(UUID commandId, boolean accepted, String reason) {}
@@ -128,14 +148,23 @@ public class GameOrchestrator {
     public Receipt receiveAnswer(String code, UUID player, Answer command) {
         if (!control.isReady()) return new Receipt(command.commandId(),false,"NOT_READY");
         Receipt receipt = tx.execute(t -> {
-            var game = store.forAnswer(code);
             UUID id = command.commandId();
-            if (id == null || command.cellIndex() == null || !game.id().equals(command.sessionId()) ||
-                !Boolean.TRUE.equals(db.queryForObject("""
-                    select exists(select 1 from player_scores s join players p on p.id=s.player_id
-                    where s.session_id=? and s.player_id=? and not p.is_kicked for update of s)
-                    """,Boolean.class,game.id(),player)))
+            if (id == null || command.cellIndex() == null || command.sessionId() == null)
                 return new Receipt(id,false,"INVALID_SESSION");
+            int index = command.cellIndex();
+            var game = store.forAnswer(code,command.sessionId(),player,index).orElse(null);
+            if (game == null) return new Receipt(id,false,"INVALID_SESSION");
+            long now = clock.millis();
+            boolean open = game.accepting(command.round(),now);
+            if (open && game.word() != null) {
+                int inserted = db.update("""
+                    insert into player_responses(session_id,player_id,round_index,command_id,cell_index,
+                        selected_word,received_ms,answered_at,remaining_sec)
+                    values (?,?,?,?,?,?,?,to_timestamp(? / 1000.0),?) on conflict do nothing
+                    """,game.id(),player,game.round(),id,index,game.word(),now,now,(game.deadline()-now)/1000);
+                if (inserted == 1) return new Receipt(id,true,"ACCEPTED");
+            }
+            // Only retries, late or invalid commands need to read the original receipt.
             var previous = db.queryForList("""
                 select round_index,cell_index from player_responses where session_id=? and player_id=? and command_id=?
                 """,game.id(),player,id);
@@ -145,17 +174,8 @@ public class GameOrchestrator {
                         && ((Number)row.get("cell_index")).intValue() == command.cellIndex();
                 return new Receipt(id,same,same ? "ACCEPTED" : "COMMAND_CONFLICT");
             }
-            long now = clock.millis();
-            if (!game.accepting(command.round(), now)) return new Receipt(id,false,"ROUND_CLOSED");
-            var cells = game.cells();
-            int index = command.cellIndex();
-            if (index < 0 || index >= cells.size()) return new Receipt(id,false,"INVALID_CELL");
-            int inserted = db.update("""
-                insert into player_responses(session_id,player_id,round_index,command_id,cell_index,
-                    selected_word,received_ms,answered_at,remaining_sec)
-                values (?,?,?,?,?,?,?,to_timestamp(? / 1000.0),?) on conflict do nothing
-                """,game.id(),player,game.round(),id,index,cells.get(index),now,now,(game.deadline()-now)/1000);
-            return new Receipt(id, inserted==1, inserted==1 ? "ACCEPTED" : "ALREADY_ANSWERED");
+            if (!open) return new Receipt(id,false,"ROUND_CLOSED");
+            return new Receipt(id,false,game.word() == null ? "INVALID_CELL" : "ALREADY_ANSWERED");
         });
         metrics.counter("game.answers","outcome",receipt.reason()).increment();
         return receipt;

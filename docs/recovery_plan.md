@@ -15,9 +15,13 @@ The checklist below is the original acceptance plan. This table records the impl
 | R4 | Rankings, Bingo, committed review, expiry and scheduled deletion. A PostgreSQL 17 restore preserved two games, four scores and 40 turns. The Docker rehearsal restores a PostgreSQL 15 copy including 40 simultaneous answers | Verify backups on the actual host |
 | R5 | Reconciliation, reload, offline recovery, removal during play, handover and replay through two real ten-round matches | Monitor reconnects during a hosted pilot |
 | R6 | Local fonts, form errors, keyboard, axe, 320/375 px views, landscape, simulated 200% zoom, clipboard fallback and a 40-person lobby | Manual assistive technology and physical device pass |
-| R7 | [Single-host release](production.md), local TLS and WSS, private metrics, admission, drain, restart, restore and 24-hour production retention after expiry | Public domain and certificate, monitored pilot, rollback on the target host and larger load trials |
+| R7 | [Single-host release](production.md), local TLS and WSS, private metrics, admission, drain, restart, restore and 24-hour production retention after expiry | Public domain and certificate, monitored pilot, rollback on the target host and higher concurrency gates in the [load report](load-testing.md) |
 
-### Classroom measurement
+### Multi-room follow-up
+
+See the [load report](load-testing.md) for reproducible tests, concurrency limits and latency distributions. The round protocol now publishes the active clue and deadline. Clients check the revision through a compact presence response and repair gaps with an authenticated snapshot. Round closure runs in bounded parallel batches. Admission remains configurable.
+
+### Earlier single-room measurement
 
 One local Docker Desktop run used 40 synthetic clients in one room with the built-in bank. The answer path now takes shared round locks and serializes only competing submissions by the same player. The preceding run with exclusive round locks had a 390 ms p95 acknowledgement time. These are single bursts with cold application paths. They are not a sustained capacity estimate.
 

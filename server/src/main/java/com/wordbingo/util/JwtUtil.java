@@ -19,9 +19,8 @@ public class JwtUtil {
     @Value("${app.jwt.expiration-ms}")
     private long expirationMs;
 
-    private SecretKey key() {
-        return Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
-    }
+    private SecretKey signingKey;
+    private JwtParser parser;
 
     public String generate(UUID playerId, String roomCode, boolean isHost) {
         return Jwts.builder()
@@ -30,18 +29,17 @@ public class JwtUtil {
                 .claim("isHost", isHost)
                 .issuedAt(new Date())
                 .expiration(new Date(System.currentTimeMillis() + expirationMs))
-                .signWith(key())
+                .signWith(signingKey)
                 .compact();
     }
 
     public Claims parse(String token) {
-        return Jwts.parser()
-                .verifyWith(key())
-                .build()
-                .parseSignedClaims(token)
-                .getPayload();
+        return parser.parseSignedClaims(token).getPayload();
     }
 
     @jakarta.annotation.PostConstruct
-    void validateSigningKey() { key(); }
+    void initialize() {
+        signingKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        parser = Jwts.parser().verifyWith(signingKey).build();
+    }
 }

@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { createSchema, joinSchema } from '../services/roomContract'
-import { motion } from 'framer-motion'
 import { ArrowRight, Hash } from 'lucide-react'
 import { toast } from 'sonner'
 import Button from '../components/Button'
@@ -67,12 +66,7 @@ export default function HomePage() {
     return (
         <main className="min-h-screen bg-paper flex flex-col items-center justify-center px-4 py-12">
             {/* Header */}
-            <motion.div
-                initial={{ y: -12 }}
-                animate={{ y: 0 }}
-                transition={{ duration: 0.3 }}
-                className="text-center mb-10"
-            >
+            <div className="enter-title text-center mb-10">
                 <h1 className="font-display font-extrabold text-4xl sm:text-5xl tracking-tight text-ink">
                     WordBingo
                 </h1>
@@ -82,15 +76,10 @@ export default function HomePage() {
                 <p className="font-mono text-xs tracking-widest text-ink-muted mt-2 uppercase">
                     Easy · Medium · Hard
                 </p>
-            </motion.div>
+            </div>
 
             {/* Card */}
-            <motion.div
-                initial={{ y: 16 }}
-                animate={{ y: 0 }}
-                transition={{ duration: 0.35, delay: 0.1 }}
-                className="bg-white border-3 border-ink rounded-xl w-full max-w-md shadow-none"
-            >
+            <div className="enter-card bg-white border-3 border-ink rounded-xl w-full max-w-md shadow-none">
                 {/* Tabs */}
                 <div className="flex border-b-3 border-ink">
                     {['create', 'join'].map((tab) => (
@@ -200,7 +189,7 @@ export default function HomePage() {
                         </form>
                     )}
                 </div>
-            </motion.div>
+            </div>
         </main>
     )
 }

@@ -1,22 +1,31 @@
 package com.wordbingo.config;
 
 import org.springframework.stereotype.Component;
-import java.util.*;
+import java.time.Clock;
+import java.util.HashMap;
+import java.util.Map;
 
 @Component
 public class RateLimits {
-    private record Window(long minute, int count) {}
-    private final Map<String, Window> windows = new HashMap<>();
+    private static final int MAX_KEYS = 20_000;
+    private final Clock clock;
+    private final Map<String,Integer> counts = new HashMap<>();
+    private long minute;
+
+    public RateLimits(Clock clock) {
+        this.clock = clock;
+    }
 
     public synchronized boolean allow(String key, int limit) {
-        long now = System.currentTimeMillis() / 60000;
-        if (windows.size() >= 20000) {
-            windows.values().removeIf(w -> w.minute != now);
-            if (windows.size() >= 20000 && !windows.containsKey(key)) return false;
+        long now = clock.millis() / 60_000;
+        // Share one fixed window. Never scan all keys per request when the map is full.
+        if (minute != now) {
+            counts.clear();
+            minute = now;
         }
-        Window w = windows.get(key);
-        int count = w == null || w.minute != now ? 1 : w.count + 1;
-        windows.put(key, new Window(now, count));
-        return count <= limit;
+        int seen = counts.getOrDefault(key,0);
+        if (seen >= limit || (seen == 0 && counts.size() >= MAX_KEYS)) return false;
+        counts.put(key,seen+1);
+        return true;
     }
 }

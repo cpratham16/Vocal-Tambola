@@ -15,14 +15,23 @@ export default function GamePage() {
   const { state, pending, connected, syncError } = useGameStore()
   const { isHost, players } = useRoomStore()
   const { playerId } = useAuthStore()
-  const [now, setNow] = useState(Date.now())
+  const deadline = state?.localDeadline
+  const [remaining, setRemaining] = useState(0)
   useEffect(() => {
-    const interval = setInterval(() => setNow(Date.now()), 150)
-    return () => clearInterval(interval)
-  }, [])
+    if (!deadline) return
+    let timer
+    function tick() {
+      const ms = deadline - Date.now()
+      const seconds = Math.max(0, Math.ceil(ms / 1000))
+      setRemaining(seconds)
+      // Render at the next visible second change, recalculating after background throttling.
+      if (seconds) timer = setTimeout(tick, ms - (seconds - 1) * 1000 + 1)
+    }
+    tick()
+    return () => clearTimeout(timer)
+  }, [deadline])
   if (!state) return <p role="status">Restoring match…</p>
   const { grid, phase, currentRound, totalRounds, currentQuestion, sessionId, myCell } = state
-  const remaining = Math.max(0, Math.ceil((state.localDeadline - now) / 1000))
   const active = phase === 'ROUND_ACTIVE'
   const disabled = !active || !connected || syncError || !remaining || myCell != null || !!pending
   function choose(cellIndex) {

@@ -1,58 +1,9 @@
-// Runs only against a fresh Compose project and loopback ports. Never target a real installation.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { setDefaultCACertificates } from 'node:tls'
-import { randomBytes, randomUUID } from 'node:crypto'
-import { mkdtempSync, mkdirSync, writeFileSync, unlinkSync, rmdirSync } from 'node:fs'
-import { request } from 'node:https'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { setTimeout as sleep } from 'node:timers/promises'
+import { randomUUID } from 'node:crypto'
+import { writeFileSync, unlinkSync } from 'node:fs'
+import { withStack } from './isolated-stack.mjs'
 
-const project = 'wbcheck-' + randomBytes(6).toString('hex')
-const dir = mkdtempSync(join(tmpdir(), project))
-const control = join(dir, 'control')
-const marker = join(control, 'drain')
-const keys = ['DB_ADMIN_PASS','DB_PASS','JWT_SECRET'].map(name => join(dir, name))
-const env = {
-  ...process.env, COMPOSE_DISABLE_ENV_FILE: '1', SITE_DOMAIN: 'localhost',
-  RUNTIME_DIR: dir.replaceAll('\\','/'), RELEASE_ID: project,
-  HTTP_BIND: '127.0.0.1:18080', HTTPS_BIND: '127.0.0.1:18443', MAX_ROOMS: '2', MAX_SOCKETS: '100'
-}
-function compose(...args) {
-  return execFileSync('docker',['compose','-p',project,'-f','compose.production.yml',...args],
-    { env, encoding:'utf8', stdio:['ignore','pipe','inherit'] }).trim()
-}
-const db = (...args) => compose('exec','-T','db', ...args)
-const sql = (query, target = 'wordbingo') =>
-  db('psql','-U','bootstrap','-d',target,'-v','ON_ERROR_STOP=1','-Atc',query)
-let ca
-function call(path, expected = 200, body, token) {
-  const headers = { Host: 'localhost', Origin: 'https://localhost' }
-  if (body) headers['Content-Type'] = 'application/json'
-  if (token) headers.Authorization = 'Bearer ' + token
-  return new Promise((resolve,reject) => {
-    const req = request({ hostname:'127.0.0.1', port:18443, servername:'localhost', ca,
-      path, method:body ? 'POST' : 'GET', headers, timeout:12000 }, res => {
-      let text = ''
-      res.on('data', part => { text += part })
-      res.on('end', () => {
-        if (res.statusCode !== expected) return reject(new Error(path + ' returned ' + res.statusCode + ', expected ' + expected))
-        resolve({ text, headers:res.headers })
-      })
-    })
-    req.on('error',reject)
-    req.on('timeout', () => req.destroy(new Error('HTTPS timeout')))
-    req.end(body ? JSON.stringify(body) : undefined)
-  })
-}
-async function eventually(check, attempts = 90) {
-  for (let i = 0; i < attempts; i++) {
-    if (await check()) return
-    await sleep(1000)
-  }
-  throw new Error('Timed out waiting for ' + check.name)
-}
 // Exercise the raw STOMP endpoint behind the same TLS proxy used by SockJS.
 function connect(member, code) {
   const socket = new WebSocket('wss://localhost:18443/ws/websocket')
@@ -88,14 +39,8 @@ function report(label, times) {
 }
 
 const settings = {hostDisplayName:'Teacher',difficulty:'HARD',questionCount:10,questionType:'SYNONYM',maxPlayers:40,timePerQuestion:10}
-const create = async () => JSON.parse((await call('/api/rooms',201,settings)).text)
-const imageNames = ['web','backend'].map(name => 'wordbingo-' + name + ':' + project)
-try {
-  mkdirSync(control)
-  for (const key of keys) writeFileSync(key,randomBytes(48).toString('hex'),{mode:0o444,flag:'wx'})
-  compose('config','-q')
-  compose('up','--build','--wait','--wait-timeout','180')
-  ca = compose('exec','-T','web','cat','/data/caddy/pki/authorities/local/root.crt')
+await withStack(async ({compose, db, sql, call, eventually, marker}) => {
+  const create = async () => JSON.parse((await call('/api/rooms',201,settings)).text)
   const home = await call('/room/ABCDEF/lobby')
   assert.match(home.text, /id="root"/)
   assert.match(home.headers['strict-transport-security'], /max-age=/)
@@ -119,7 +64,6 @@ try {
     members.push(JSON.parse((await call(path+'/join',200,{displayName:'Player'+i})).text))
   }
   await call(path+'/join',409,{displayName:'Extra'})
-  setDefaultCACertificates([ca])
   const clients = members.map(member => connect(member,host.roomCode))
   await eventually(function connected() {
     assert.ok(!clients.some(c => c.failed),'WSS connection failed')
@@ -184,22 +128,4 @@ try {
   },120)
   assert.equal(sql("select count(*) from pg_locks where locktype='advisory' and objid=78264011 and granted"),'1')
   console.log('Verified service restart and single ownership after database interruption')
-} catch (error) {
-  try {
-    const log = compose('logs','--tail','150','app','db','web')
-    for (const line of log.split('\n').filter(line => /Caused by:|ERROR|FATAL|Error:/.test(line)).slice(-8)) {
-      if (!/secret|password|jwt|token|bearer/i.test(line)) console.error(line.slice(0,220))
-    }
-  } catch { /* Preserve the original error. */ }
-  throw error
-} finally {
-  compose('down','--volumes','--remove-orphans')
-  for (const name of imageNames) {
-    try { execFileSync('docker',['image','rm',name],{stdio:'ignore'}) } catch { /* Build may have failed. */ }
-  }
-  for (const file of [...keys,marker]) {
-    try { unlinkSync(file) } catch (error) { if (error.code !== 'ENOENT') throw error }
-  }
-  rmdirSync(control)
-  rmdirSync(dir)
-}
+})

@@ -6,6 +6,7 @@ import { useGameStore as game } from '../store/useGameStore'
 let current
 
 export function connectRoom(token, code, refresh) {
+  let rosterTimer
   const client = new Client({
     webSocketFactory: () => new SockJS('/ws'),
     connectHeaders: { Authorization: 'Bearer ' + token },
@@ -13,11 +14,25 @@ export function connectRoom(token, code, refresh) {
     connectionTimeout: 7000,
     onConnect() {
       if (current !== client) return
-      client.subscribe('/topic/room/' + code, refresh)
-      client.subscribe('/topic/game/' + code, refresh)
+      client.subscribe('/topic/room/' + code, () => {
+        // Several players can join at once. Coalesce invalidations without delaying indefinitely.
+        if (current !== client || rosterTimer) return
+        rosterTimer = setTimeout(() => {
+          rosterTimer = null
+          if (current === client) refresh()
+        }, 150 + Math.random() * 150)
+      })
+      client.subscribe('/topic/game/' + code, frame => {
+        if (current !== client) return
+        try {
+          if (game.getState().applyPhase(JSON.parse(frame.body))) return
+        } catch { /* Recover from an invalid event using the authenticated snapshot. */ }
+        refresh()
+      })
       client.subscribe('/user/queue/receipts', frame => {
         if (current !== client) return
         const result = JSON.parse(frame.body)
+        if (result.accepted && game.getState().confirm(result.commandId)) return
         if (game.getState().pending?.commandId === result.commandId && !result.accepted) {
           game.setState({ pending: null })
           toast.error('Selection was not accepted. Refreshing the round.')
@@ -34,6 +49,7 @@ export function connectRoom(token, code, refresh) {
   current = client
   client.activate()
   return () => {
+    clearTimeout(rosterTimer)
     if (current === client) current = null
     client.deactivate()
   }

@@ -4,6 +4,7 @@ import jakarta.servlet.*;
 import jakarta.servlet.http.*;
 import java.io.IOException;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.*;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -18,7 +19,9 @@ import org.springframework.web.server.ResponseStatusException;
 @Configuration
 public class SecurityConfig {
     @Bean
-    SecurityFilterChain filterChain(HttpSecurity http, Membership membership, RateLimits limits, com.wordbingo.service.GameControl control) throws Exception {
+    SecurityFilterChain filterChain(HttpSecurity http, Membership membership, RateLimits limits, com.wordbingo.service.GameControl control,
+            @Value("${app.creates-per-minute:30}") int creates,
+            @Value("${app.joins-per-minute:180}") int joins) throws Exception {
         // REST uses bearer headers only. Socket authentication happens on STOMP CONNECT.
         return http.csrf(c -> c.disable())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -42,7 +45,7 @@ public class SecurityConfig {
                     boolean create = path.equals("/api/rooms");
                     boolean join = path.matches("/api/rooms/[A-Za-z0-9]{6}/join");
                     if ("POST".equals(req.getMethod()) && (create || join)) {
-                        if (!limits.allow(req.getRemoteAddr() + (create ? ":create" : ":join"), create ? 30 : 180)) {
+                        if (!limits.allow(req.getRemoteAddr() + (create ? ":create" : ":join"), create ? creates : joins)) {
                             fail(res, 429, "TOO_MANY_REQUESTS");
                             return;
                         }

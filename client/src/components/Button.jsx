@@ -1,5 +1,4 @@
 import { clsx } from 'clsx'
-import { motion } from 'framer-motion'
 
 const variants = {
     primary: 'bg-coral text-ink border-2 border-ink hover:translate-y-[-2px]',
@@ -26,13 +25,12 @@ export default function Button({
 }) {
     const v = disabled ? 'disabled' : variant
     return (
-        <motion.button
+        <button
             type={type}
             disabled={disabled}
             onClick={disabled ? undefined : onClick}
-            whileTap={disabled ? {} : { scale: 0.97 }}
             className={clsx(
-                'font-body font-semibold rounded-md transition-all duration-150 inline-flex items-center justify-center gap-2',
+                'tap-button font-body font-semibold rounded-md transition-all duration-150 inline-flex items-center justify-center gap-2',
                 variants[v],
                 sizes[size],
                 className
@@ -40,6 +38,6 @@ export default function Button({
             {...props}
         >
             {children}
-        </motion.button>
+        </button>
     )
 }

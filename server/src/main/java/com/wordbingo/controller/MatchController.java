@@ -34,8 +34,7 @@ public class MatchController {
         state.put("totalSec",game.seconds());
         state.put("grid",game.grid());
         if (game.round() > 0 && !game.phase().equals("GAME_END")) {
-            var q = game.questions().get(game.round()-1);
-            state.put("currentQuestion",Map.of("clueType",q.clueType(),"clueWord",q.clueWord()));
+            state.put("currentQuestion",game.clue(game.round()));
             var selection = db.queryForList("""
                 select cell_index from player_responses where session_id=? and player_id=? and round_index=?
                 """, Integer.class, game.id(), UUID.fromString(principal.getName()), game.round());

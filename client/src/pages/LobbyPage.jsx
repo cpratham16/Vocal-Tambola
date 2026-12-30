@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { motion } from 'framer-motion'
 import { Copy, Crown, LogOut, Users, Zap } from 'lucide-react'
 import { toast } from 'sonner'
 import Button from '../components/Button'
@@ -67,11 +66,7 @@ export default function LobbyPage() {
             </div>
 
             {/* Room Code */}
-            <motion.div
-                initial={{ y: 10 }}
-                animate={{ y: 0 }}
-                className="bg-white border-3 border-ink rounded-xl p-5 mb-5"
-            >
+            <div className="enter-card bg-white border-3 border-ink rounded-xl p-5 mb-5">
                 <p className="font-mono text-xs text-ink-muted uppercase tracking-widest mb-2">Room Code</p>
                 <div className="flex items-center justify-between">
                     <span className="font-mono text-3xl sm:text-4xl font-medium tracking-widest text-ink">{code}</span>
@@ -79,7 +74,7 @@ export default function LobbyPage() {
                         <Copy size={18} className="text-ink" />
                     </button>
                 </div>
-            </motion.div>
+            </div>
 
             {/* Config Summary */}
             <div className="grid grid-cols-3 gap-1 sm:gap-2 mb-5">
@@ -102,13 +97,10 @@ export default function LobbyPage() {
                     <span className="font-mono text-sm font-medium">{players.length} / {config.maxPlayers} players</span>
                 </div>
                 <ul aria-label="Players" className="max-h-[45vh] overflow-y-auto">
-                    {players.map((p, i) => (
-                        <motion.li
+                    {players.map(p => (
+                        <li
                             key={p.playerId}
-                            initial={{ x: -8 }}
-                            animate={{ x: 0 }}
-                            transition={{ delay: i * 0.04 }}
-                            className={`flex items-center justify-between px-4 py-3 border-b border-rule last:border-0
+                            className={`enter-player flex items-center justify-between px-4 py-3 border-b border-rule last:border-0
                 ${p.playerId === playerId ? 'border-l-[3px] border-l-coral' : ''}`}
                         >
                             <div className="flex items-center gap-3 min-w-0">
@@ -133,7 +125,7 @@ export default function LobbyPage() {
                                     </button>
                                 )}
                             </div>
-                        </motion.li>
+                        </li>
                     ))}
                     {players.length === 0 && (
                         <li className="px-4 py-6 text-center font-mono text-sm text-ink-muted">

@@ -18,10 +18,13 @@ public class GameStore {
 
     public record Match(UUID id, String code, String phase, int round, long deadline, long revision,
                         int seconds, List<List<String>> grid, List<LlmService.Question> questions) {
+        public Map<String,String> clue(int number) {
+            var q = questions.get(number - 1);
+            return Map.of("clueType",q.clueType(),"clueWord",q.clueWord());
+        }
         public List<String> cells() { return grid.stream().flatMap(List::stream).toList(); }
         public boolean accepting(int requestedRound, long now) {
-            return "ROUND_ACTIVE".equals(phase) && round == requestedRound &&
-                    now >= deadline - seconds * 1000L && now < deadline;
+            return isOpen(phase,round,deadline,seconds,requestedRound,now);
         }
     }
 
@@ -38,10 +41,32 @@ public class GameStore {
         return readMatch(code, lock ? " for update of r,g" : "");
     }
 
-    // Concurrent answers may share the round. Closing the round or removing a member
-    // still needs an exclusive lock and will wait for accepted answers to commit.
-    public Match forAnswer(String code) {
-        return readMatch(code, " for share of r,g");
+    private static boolean isOpen(String phase, int round, long deadline, int seconds, int requested, long now) {
+        return "ROUND_ACTIVE".equals(phase) && round == requested &&
+                now >= deadline - seconds * 1000L && now < deadline;
+    }
+
+    record AnswerSlot(UUID id, String phase, int round, long deadline, int seconds, String word) {
+        boolean accepting(int requested, long now) {
+            return isOpen(phase,round,deadline,seconds,requested,now);
+        }
+    }
+
+    // Read just the selected word. Lock the round against closure and serialize
+    // retries for this player without blocking answers from other participants.
+    Optional<AnswerSlot> forAnswer(String code, UUID session, UUID player, int cell) {
+        return db.query("""
+                select g.id,g.phase,g.current_round,g.deadline_ms,r.time_per_question,
+                    case when ? between 0 and g.grid_rows*g.grid_cols-1 then
+                        g.grid -> (? / g.grid_cols) ->> (? % g.grid_cols) end
+                from rooms r join game_sessions g on g.id=r.attempt_id
+                join player_scores s on s.session_id=g.id
+                join players p on p.id=s.player_id and p.room_id=r.id
+                where r.code=? and g.id=? and p.id=? and not p.is_kicked
+                for share of r,g for update of s
+                """,(rs,n) -> new AnswerSlot(rs.getObject(1,UUID.class),rs.getString(2),
+                    rs.getInt(3),rs.getLong(4),rs.getInt(5),rs.getString(6)),
+                cell,cell,cell,code,session,player).stream().findFirst();
     }
 
     private Match readMatch(String code, String locking) {

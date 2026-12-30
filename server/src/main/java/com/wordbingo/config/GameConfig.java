@@ -8,6 +8,11 @@ import java.time.Clock;
 public class GameConfig {
     @Bean Clock gameClock() { return Clock.systemUTC(); }
 
+    @Bean(destroyMethod="shutdown")
+    java.util.concurrent.ExecutorService roundWorkers() {
+        return java.util.concurrent.Executors.newFixedThreadPool(4);
+    }
+
     @Bean ThreadPoolTaskExecutor preparationExecutor() {
         var pool = new ThreadPoolTaskExecutor();
         pool.setCorePoolSize(4);

@@ -144,11 +144,24 @@ class RoomIntegrationTest {
             if (i==1 || i==3) {
                 var cmd = new com.wordbingo.service.GameOrchestrator.Answer(game.id(),i,
                         game.cells().indexOf(bank.questions().get(i-1).answer()),java.util.UUID.randomUUID());
+                var pulse = http.postForEntity("/api/rooms/"+code+"/presence",bearer(guest),Map.class).getBody();
+                assertThat(pulse.get("sessionId")).isEqualTo(game.id().toString());
+                assertThat(pulse.get("playerCount")).isEqualTo(2);
+                assertThat(((Number)pulse.get("revision")).longValue()).isEqualTo(game.revision());
+                assertThat(pulse.keySet()).containsOnly("sessionId","status","revision","playerCount");
+                assertThat(game.clue(i)).containsOnlyKeys("clueType","clueWord");
+                for (int invalid : new int[]{-1, game.cells().size()}) {
+                    var bad = new com.wordbingo.service.GameOrchestrator.Answer(game.id(),i,invalid,java.util.UUID.randomUUID());
+                    assertThat(games.receiveAnswer(code,hostId,bad).reason()).isEqualTo("INVALID_CELL");
+                }
                 // Duplicate frames for the same player must serialize even with shared round locks.
                 var first = CompletableFuture.supplyAsync(() -> games.receiveAnswer(code,hostId,cmd));
                 var retry = CompletableFuture.supplyAsync(() -> games.receiveAnswer(code,hostId,cmd));
                 assertThat(first.join().accepted()).isTrue();
                 assertThat(retry.join().accepted()).isTrue();
+                var changed = new com.wordbingo.service.GameOrchestrator.Answer(game.id(),i,
+                        (cmd.cellIndex()+1)%game.cells().size(),cmd.commandId());
+                assertThat(games.receiveAnswer(code,hostId,changed).reason()).isEqualTo("COMMAND_CONFLICT");
                 assertThat(games.receiveAnswer(code,hostId,new com.wordbingo.service.GameOrchestrator.Answer(
                         game.id(),i,0,java.util.UUID.randomUUID())).accepted()).isFalse();
                 var state = http.exchange(path+"/state",HttpMethod.GET,bearer(guest),String.class).getBody();
