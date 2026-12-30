@@ -24,18 +24,23 @@ public class PlayerScore {
     private UUID playerId;
 
     @Column(name = "total_score", nullable = false)
+    @Builder.Default
     private int totalScore = 0;
 
     @Column(name = "correct_count", nullable = false)
+    @Builder.Default
     private short correctCount = 0;
 
     @Column(name = "max_streak", nullable = false)
+    @Builder.Default
     private short maxStreak = 0;
 
     @Column(name = "bingo_achieved", nullable = false)
+    @Builder.Default
     private boolean bingoAchieved = false;
 
     @Column(name = "bingo_bonus", nullable = false)
+    @Builder.Default
     private short bingoBonus = 0;
 
     @Column(name = "rank")

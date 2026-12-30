@@ -33,21 +33,27 @@ public class Room {
     private String status = "LOBBY"; // LOBBY | ACTIVE | FINISHED | EXPIRED
 
     @Column(name = "max_players", nullable = false)
+    @Builder.Default
     private short maxPlayers = 30;
 
     @Column(nullable = false, length = 10)
+    @Builder.Default
     private String difficulty = "MEDIUM";
 
     @Column(name = "question_count", nullable = false)
+    @Builder.Default
     private short questionCount = 20;
 
     @Column(name = "time_per_question", nullable = false)
+    @Builder.Default
     private short timePerQuestion = 20;
 
     @Column(name = "question_type", nullable = false, length = 10)
+    @Builder.Default
     private String questionType = "MIXED";
 
     @Column(name = "created_at", nullable = false, updatable = false)
+    @Builder.Default
     private Instant createdAt = Instant.now();
 
     @Column(name = "expires_at", nullable = false)

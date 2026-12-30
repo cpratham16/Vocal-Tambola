@@ -39,6 +39,7 @@ public class GameSession {
     private short gridCols;
 
     @Column(name = "current_round", nullable = false)
+    @Builder.Default
     private short currentRound = 0;
 
     @Column(name = "started_at")

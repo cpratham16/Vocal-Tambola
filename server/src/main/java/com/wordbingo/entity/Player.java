@@ -26,14 +26,17 @@ public class Player {
     private String displayName;
 
     @Column(name = "is_host", nullable = false)
+    @Builder.Default
     private boolean isHost = false;
 
     @Column(name = "connected_at", nullable = false)
+    @Builder.Default
     private Instant connectedAt = Instant.now();
 
     @Column(name = "disconnected_at")
     private Instant disconnectedAt;
 
     @Column(name = "is_kicked", nullable = false)
+    @Builder.Default
     private boolean isKicked = false;
 }

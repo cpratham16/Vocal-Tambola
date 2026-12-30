@@ -62,7 +62,7 @@ public class GameOrchestrator {
     }
 
     private void notifyRoom(String code, String event, UUID id, long version) {
-        broker.convertAndSend("/topic/game/" + code, Map.of("event",event,"sessionId",id,"revision",version));
+        broker.convertAndSend("/topic/game/" + code, (Object) Map.of("event",event,"sessionId",id,"revision",version));
     }
 
     @Scheduled(fixedDelay = 100)

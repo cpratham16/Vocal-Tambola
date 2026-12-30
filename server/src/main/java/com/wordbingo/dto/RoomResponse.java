@@ -18,12 +18,6 @@ public class RoomResponse {
     private int maxPlayers;
     private List<PlayerDto> players;
 
-    @Data
     @Builder
-    public static class PlayerDto {
-        private String playerId;
-        private String displayName;
-        @com.fasterxml.jackson.annotation.JsonProperty("isHost")
-        private boolean isHost;
-    }
+    public record PlayerDto(String playerId, String displayName, boolean isHost) {}
 }

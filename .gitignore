@@ -15,6 +15,14 @@ playwright-report/
 test-results/
 coverage/
 .review/
+*.dump
+*.backup
+secrets/
+*.envrc
+*.crt
+*.p8
+*.kdbx
+*.tfstate*
 *.log
 *.jar
 target/

@@ -32,12 +32,15 @@ public class PlayerResponse {
     private String selectedWord;
 
     @Column(name = "is_correct", nullable = false)
+    @Builder.Default
     private boolean correct = false;
 
     @Column(name = "score_earned", nullable = false)
+    @Builder.Default
     private short scoreEarned = 0;
 
     @Column(name = "streak_at_time", nullable = false)
+    @Builder.Default
     private short streakAtTime = 0;
 
     @Column(name = "remaining_sec")

@@ -57,7 +57,7 @@ public class PresenceService {
         }
         RoomService.afterCommit(() -> {
             sockets.revoke(id);
-            broker.convertAndSend("/topic/room/"+code, Map.of("event","PLAYER_LEFT","playerId",id));
+            broker.convertAndSend("/topic/room/"+code, (Object) Map.of("event","PLAYER_LEFT","playerId",id));
         });
     }
 

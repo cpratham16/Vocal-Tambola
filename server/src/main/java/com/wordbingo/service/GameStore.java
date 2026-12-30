@@ -1,8 +1,8 @@
 package com.wordbingo.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -27,11 +27,11 @@ public class GameStore {
 
     String encode(Object object) {
         try { return mapper.writeValueAsString(object); }
-        catch (JsonProcessingException ex) { throw new IllegalStateException(ex); }
+        catch (JacksonException ex) { throw new IllegalStateException(ex); }
     }
     private <T> T read(String raw, TypeReference<T> type) {
         try { return mapper.readValue(raw, type); }
-        catch (JsonProcessingException ex) { throw new IllegalStateException(ex); }
+        catch (JacksonException ex) { throw new IllegalStateException(ex); }
     }
 
     public Match get(String code, boolean lock) {

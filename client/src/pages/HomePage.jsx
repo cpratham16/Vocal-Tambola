@@ -2,28 +2,13 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { z } from 'zod'
+import { createSchema, joinSchema } from '../services/roomContract'
 import { motion } from 'framer-motion'
 import { ArrowRight, Hash } from 'lucide-react'
 import { toast } from 'sonner'
 import Button from '../components/Button'
 import { roomService } from '../services/roomService'
 import { useAuthStore } from '../store/useAuthStore'
-import { useRoomStore } from '../store/useRoomStore'
-
-const createSchema = z.object({
-    hostDisplayName: z.string().trim().min(2, 'Min 2 chars').max(20, 'Max 20 chars'),
-    maxPlayers: z.coerce.number(),
-    difficulty: z.enum(['EASY', 'MEDIUM', 'HARD']),
-    questionCount: z.coerce.number(),
-    timePerQuestion: z.coerce.number(),
-    questionType: z.enum(['SYNONYM', 'ANTONYM', 'MIXED']),
-})
-
-const joinSchema = z.object({
-    roomCode: z.string().trim().toUpperCase().regex(/^[A-HJ-NP-Z2-9]{6}$/, 'Use a 6-character room code'),
-    displayName: z.string().trim().min(2, 'Min 2 chars').max(20, 'Max 20 chars'),
-})
 
 const inputCls = 'bg-white border-2 border-rule focus:border-ink h-12 px-4 rounded-md font-body text-base placeholder:text-ink-muted outline-none transition-colors w-full'
 const labelCls = 'font-mono text-xs font-medium tracking-wide text-ink-muted uppercase mb-1 block'
@@ -32,7 +17,6 @@ const selectCls = `${inputCls} cursor-pointer`
 export default function HomePage() {
     const navigate = useNavigate()
     const setAuth = useAuthStore((s) => s.setAuth)
-    const setRoom = useRoomStore((s) => s.setRoom)
     const [activeTab, setActiveTab] = useState('create')
     const [loading, setLoading] = useState(false)
 
@@ -58,8 +42,6 @@ export default function HomePage() {
             setLoading(true)
             const res = await roomService.createRoom(data)
             setAuth({ roomCode: res.roomCode, token: res.token, playerId: res.playerId, displayName: data.hostDisplayName, isHost: true })
-            const room = await roomService.getRoom(res.roomCode)
-            setRoom({ ...room, isHost: true })
             navigate(`/room/${res.roomCode}/lobby`)
         } catch (err) {
             toast.error(err.response?.data?.message || 'Failed to create room')
@@ -74,8 +56,6 @@ export default function HomePage() {
             const code = data.roomCode.toUpperCase()
             const res = await roomService.joinRoom(code, data.displayName)
             setAuth({ roomCode: code, token: res.token, playerId: res.playerId, displayName: data.displayName, isHost: false })
-            const room = await roomService.getRoom(code)
-            setRoom({ ...room, isHost: false })
             navigate(`/room/${code}/lobby`)
         } catch (err) {
             toast.error(err.response?.data?.message || 'Failed to join room')

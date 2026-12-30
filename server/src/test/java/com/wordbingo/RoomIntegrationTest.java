@@ -4,7 +4,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.*;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -20,7 +19,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @EnabledIfEnvironmentVariable(named = "RUN_DB_TESTS", matches = "true")
 class RoomIntegrationTest {
-    @Autowired TestRestTemplate http;
+    private final org.springframework.web.client.RestTemplate http = new org.springframework.web.client.RestTemplate();
+
+    @org.junit.jupiter.api.BeforeEach
+    void connectToTestServer() {
+        http.setUriTemplateHandler(new org.springframework.web.util.DefaultUriBuilderFactory("http://127.0.0.1:" + port));
+        http.setErrorHandler(new org.springframework.web.client.NoOpResponseErrorHandler());
+    }
     @Autowired com.wordbingo.service.GameOrchestrator games;
     @Autowired com.wordbingo.service.GameStore store;
     @Autowired com.wordbingo.service.RoomService rooms;
@@ -40,6 +45,18 @@ class RoomIntegrationTest {
     }
     @Autowired JdbcTemplate db;
     @LocalServerPort int port;
+
+    @Test void sharedBrowserContract() throws Exception {
+        var mapper = new tools.jackson.databind.ObjectMapper();
+        var fixture = mapper.readTree(getClass().getResourceAsStream("/room-contract.json"));
+        var host = http.postForObject("/api/rooms", fixture.get("request"), Map.class);
+        assertThat(host.keySet()).containsExactlyInAnyOrder(mapper.treeToValue(fixture.get("memberKeys"), String[].class));
+        var body = http.exchange("/api/rooms/" + host.get("roomCode"), HttpMethod.GET, bearer(host), String.class).getBody();
+        var expected = (tools.jackson.databind.node.ObjectNode) fixture.get("room");
+        expected.put("roomCode",host.get("roomCode").toString());
+        ((tools.jackson.databind.node.ObjectNode) expected.get("players").get(0)).put("playerId",host.get("playerId").toString());
+        assertThat(mapper.readTree(body)).isEqualTo(expected);
+    }
 
     Map<?, ?> create() {
         return http.postForObject("/api/rooms", Map.of("hostDisplayName", "Host", "maxPlayers", 20,

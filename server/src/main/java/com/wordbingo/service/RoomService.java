@@ -87,7 +87,7 @@ public class RoomService {
         playerRepository.save(player);
 
         long updatedPlayerCount = playerRepository.countByRoomIdAndIsKickedFalse(room.getId());
-        afterCommit(() -> broker.convertAndSend("/topic/room/" + code, Map.of(
+        afterCommit(() -> broker.convertAndSend("/topic/room/" + code, (Object) Map.of(
             "event", "PLAYER_JOINED",
             "playerId", player.getId().toString(),
             "displayName", player.getDisplayName(),
@@ -137,7 +137,7 @@ public class RoomService {
         playerRepository.save(target);
 
         long updatedPlayerCount = playerRepository.countByRoomIdAndIsKickedFalse(room.getId());
-        afterCommit(() -> broker.convertAndSend("/topic/room/" + code, Map.of(
+        afterCommit(() -> broker.convertAndSend("/topic/room/" + code, (Object) Map.of(
             "event", "PLAYER_LEFT",
             "playerId", targetPlayerId.toString(),
             "displayName", target.getDisplayName(),

@@ -1,0 +1,13 @@
+{
+  "request": {
+    "hostDisplayName": "Host", "maxPlayers": 20, "difficulty": "HARD",
+    "questionCount": 10, "timePerQuestion": 10, "questionType": "SYNONYM"
+  },
+  "memberKeys": ["roomCode", "playerId", "isHost", "token"],
+  "room": {
+    "roomCode": "ABCDEF", "status": "LOBBY", "failure": null, "sessionId": null,
+    "maxPlayers": 20, "difficulty": "HARD", "questionCount": 10, "timePerQuestion": 10,
+    "questionType": "SYNONYM",
+    "players": [{ "displayName": "Host", "isHost": true, "playerId": "first" }]
+  }
+}
