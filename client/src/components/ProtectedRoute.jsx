@@ -22,7 +22,7 @@ export default function ProtectedRoute() {
     let again = false
     let lastSeen = 0
     const refresh = async () => {
-      if (stopped) return
+      if (stopped || !navigator.onLine) return
       if (busy) { again = true; return }
       busy = true
       try {
@@ -67,12 +67,15 @@ export default function ProtectedRoute() {
     const stop = connectRoom(token, code, refresh)
     refresh()
     // Events invalidate snapshots. Serial fetching prevents older responses overriding newer ones.
-    const interval = setInterval(refresh, 4000)
+    const offline = () => game.setState({ syncError: true })
+    window.addEventListener('offline', offline)
+    const interval = setInterval(refresh, 3800 + Math.random() * 600)
     window.addEventListener('online', refresh)
     return () => {
       stopped = true
       clearInterval(interval)
       window.removeEventListener('online', refresh)
+      window.removeEventListener('offline', offline)
       stop()
       game.getState().reset()
       room.getState().reset()

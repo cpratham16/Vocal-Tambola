@@ -15,8 +15,8 @@ export default {
                 neutral: '#E8E3DA',
             },
             fontFamily: {
-                display: ['Syne', 'sans-serif'],
-                body: ['Plus Jakarta Sans', 'sans-serif'],
+                display: ['Syne Variable', 'sans-serif'],
+                body: ['Plus Jakarta Sans Variable', 'sans-serif'],
                 mono: ['DM Mono', 'monospace'],
             },
             borderWidth: { '3': '3px' },

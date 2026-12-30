@@ -10,7 +10,7 @@ import Button from '../components/Button'
 import { roomService } from '../services/roomService'
 import { useAuthStore } from '../store/useAuthStore'
 
-const inputCls = 'bg-white border-2 border-rule focus:border-ink h-12 px-4 rounded-md font-body text-base placeholder:text-ink-muted outline-none transition-colors w-full'
+const inputCls = 'bg-white border-2 border-rule focus:border-ink h-12 px-2 sm:px-4 rounded-md font-body text-base placeholder:text-ink-muted outline-none transition-colors w-full'
 const labelCls = 'font-mono text-xs font-medium tracking-wide text-ink-muted uppercase mb-1 block'
 const selectCls = `${inputCls} cursor-pointer`
 
@@ -73,7 +73,7 @@ export default function HomePage() {
                 transition={{ duration: 0.3 }}
                 className="text-center mb-10"
             >
-                <h1 className="font-display font-extrabold text-5xl tracking-tight text-ink">
+                <h1 className="font-display font-extrabold text-4xl sm:text-5xl tracking-tight text-ink">
                     WordBingo
                 </h1>
                 <p className="font-body text-ink-muted mt-2 text-base">
@@ -105,14 +105,14 @@ export default function HomePage() {
                     ))}
                 </div>
 
-                <div className="p-6">
+                <div className="p-4 sm:p-6">
                     {activeTab === 'create' ? (
                         <form key="create" onSubmit={createForm.handleSubmit(onCreateRoom)} className="space-y-4">
                             <div>
                                 <label htmlFor="hostDisplayName" className={labelCls}>Your Name</label>
-                                <input id="hostDisplayName" {...createForm.register('hostDisplayName')} placeholder="e.g. Rohan" className={inputCls} />
+                                <input id="hostDisplayName" aria-invalid={!!createForm.formState.errors.hostDisplayName} aria-describedby={createForm.formState.errors.hostDisplayName ? 'hostDisplayName-error' : undefined} {...createForm.register('hostDisplayName')} placeholder="e.g. Rohan" className={inputCls} />
                                 {createForm.formState.errors.hostDisplayName && (
-                                    <p role="alert" className="text-red-800 font-mono text-xs mt-1">{createForm.formState.errors.hostDisplayName.message}</p>
+                                    <p role="alert" id="hostDisplayName-error" className="text-red-800 font-mono text-xs mt-1">{createForm.formState.errors.hostDisplayName.message}</p>
                                 )}
                             </div>
 
@@ -174,7 +174,7 @@ export default function HomePage() {
                                 <div className="relative">
                                     <Hash size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
                                     <input
-                                        id="roomCode" {...joinForm.register('roomCode')}
+                                        id="roomCode" aria-invalid={!!joinForm.formState.errors.roomCode} aria-describedby={joinForm.formState.errors.roomCode ? 'roomCode-error' : undefined} {...joinForm.register('roomCode')}
                                         placeholder="AX7K2P" autoComplete="off"
                                         maxLength={6}
                                         className={`${inputCls} pl-9 font-mono tracking-widest uppercase`}
@@ -182,15 +182,15 @@ export default function HomePage() {
                                     />
                                 </div>
                                 {joinForm.formState.errors.roomCode && (
-                                    <p role="alert" className="text-red-800 font-mono text-xs mt-1">{joinForm.formState.errors.roomCode.message}</p>
+                                    <p role="alert" id="roomCode-error" className="text-red-800 font-mono text-xs mt-1">{joinForm.formState.errors.roomCode.message}</p>
                                 )}
                             </div>
 
                             <div>
                                 <label htmlFor="displayName" className={labelCls}>Your Name</label>
-                                <input id="displayName" {...joinForm.register('displayName')} placeholder="e.g. Priya" className={inputCls} />
+                                <input id="displayName" aria-invalid={!!joinForm.formState.errors.displayName} aria-describedby={joinForm.formState.errors.displayName ? 'displayName-error' : undefined} {...joinForm.register('displayName')} placeholder="e.g. Priya" className={inputCls} />
                                 {joinForm.formState.errors.displayName && (
-                                    <p role="alert" className="text-red-800 font-mono text-xs mt-1">{joinForm.formState.errors.displayName.message}</p>
+                                    <p role="alert" id="displayName-error" className="text-red-800 font-mono text-xs mt-1">{joinForm.formState.errors.displayName.message}</p>
                                 )}
                             </div>
 

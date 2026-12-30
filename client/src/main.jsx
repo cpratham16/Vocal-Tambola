@@ -4,6 +4,10 @@ import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import { Toaster } from 'sonner'
 import App from './App'
+import '@fontsource-variable/syne'
+import '@fontsource-variable/plus-jakarta-sans'
+import '@fontsource/dm-mono/400.css'
+import '@fontsource/dm-mono/500.css'
 import './index.css'
 
 ReactDOM.createRoot(document.getElementById('root')).render(

@@ -61,36 +61,36 @@ export default function LobbyPage() {
             {/* Header */}
             <div className="flex items-center justify-between mb-6">
                 <h1 className="font-display font-extrabold text-2xl text-ink">Lobby</h1>
-                <button onClick={handleLeave} className="flex items-center gap-1 font-mono text-xs text-ink-muted hover:text-coral transition-colors">
+                <button onClick={handleLeave} className="flex items-center gap-1 font-mono text-xs text-ink-muted min-h-12 hover:text-red-800 transition-colors">
                     <LogOut size={14} /> Leave
                 </button>
             </div>
 
             {/* Room Code */}
             <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
+                initial={{ y: 10 }}
+                animate={{ y: 0 }}
                 className="bg-white border-3 border-ink rounded-xl p-5 mb-5"
             >
                 <p className="font-mono text-xs text-ink-muted uppercase tracking-widest mb-2">Room Code</p>
                 <div className="flex items-center justify-between">
-                    <span className="font-mono text-4xl font-medium tracking-widest text-ink">{code}</span>
-                    <button aria-label="Copy room code" onClick={copyCode} className="p-2 border-2 border-rule rounded-md hover:border-ink transition-colors">
+                    <span className="font-mono text-3xl sm:text-4xl font-medium tracking-widest text-ink">{code}</span>
+                    <button aria-label="Copy room code" onClick={copyCode} className="min-h-12 min-w-12 p-2 border-2 border-rule rounded-md hover:border-ink transition-colors">
                         <Copy size={18} className="text-ink" />
                     </button>
                 </div>
             </motion.div>
 
             {/* Config Summary */}
-            <div className="grid grid-cols-3 gap-2 mb-5">
+            <div className="grid grid-cols-3 gap-1 sm:gap-2 mb-5">
                 {[
                     { label: 'Difficulty', value: config.difficulty },
                     { label: 'Questions', value: config.questionCount },
                     { label: 'Timer', value: `${config.timePerQuestion}s` },
                 ].map((item) => (
-                    <div key={item.label} className="bg-white border-2 border-rule rounded-lg p-3 text-center">
+                    <div key={item.label} className="bg-white border-2 border-rule rounded-lg py-3 px-1 text-center">
                         <p className="font-mono text-xs text-ink-muted uppercase">{item.label}</p>
-                        <p className="font-display font-bold text-lg text-ink">{item.value}</p>
+                        <p className="font-display font-bold text-sm sm:text-lg text-ink">{item.value}</p>
                     </div>
                 ))}
             </div>
@@ -101,18 +101,18 @@ export default function LobbyPage() {
                     <Users size={16} className="text-ink" />
                     <span className="font-mono text-sm font-medium">{players.length} / {config.maxPlayers} players</span>
                 </div>
-                <ul>
+                <ul aria-label="Players" className="max-h-[45vh] overflow-y-auto">
                     {players.map((p, i) => (
                         <motion.li
                             key={p.playerId}
-                            initial={{ opacity: 0, x: -8 }}
-                            animate={{ opacity: 1, x: 0 }}
+                            initial={{ x: -8 }}
+                            animate={{ x: 0 }}
                             transition={{ delay: i * 0.04 }}
                             className={`flex items-center justify-between px-4 py-3 border-b border-rule last:border-0
                 ${p.playerId === playerId ? 'border-l-[3px] border-l-coral' : ''}`}
                         >
-                            <div className="flex items-center gap-3">
-                                <div className="w-8 h-8 rounded-full bg-ink-blue flex items-center justify-center">
+                            <div className="flex items-center gap-3 min-w-0">
+                                <div className="w-8 h-8 shrink-0 rounded-full bg-ink-blue flex items-center justify-center">
                                     <span className="font-display font-bold text-sm text-paper">
                                         {p.displayName?.[0]?.toUpperCase()}
                                     </span>
@@ -126,10 +126,10 @@ export default function LobbyPage() {
                                 {p.isHost && <Crown size={14} className="text-yellow" />}
                                 {isHost && !p.isHost && p.playerId !== playerId && (
                                     <button
-                                        onClick={() => handleKick(p.playerId)}
+                                        aria-label={`Remove ${p.displayName}`} onClick={() => handleKick(p.playerId)}
                                         className="font-mono text-sm text-red-800 hover:underline min-h-12"
                                     >
-                                        Kick
+                                        Remove
                                     </button>
                                 )}
                             </div>

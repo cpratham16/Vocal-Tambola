@@ -19,7 +19,8 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
     (res) => res,
     (err) => {
-        if (err.response?.status === 401) {
+        if (err.response?.status === 401 &&
+            err.config?.headers?.Authorization === 'Bearer ' + useAuthStore.getState().token) {
             useAuthStore.getState().clearAuth()
         }
         return Promise.reject(err)

@@ -4,7 +4,11 @@
 
 :focus-visible { outline: 3px solid #235db8; outline-offset: 2px; }
 button, input, select { min-width: 0; }
-button { overflow-wrap: anywhere; }
+button, h1, h2, h3, p, li { overflow-wrap: anywhere; }
+@media (max-width: 370px) {
+  #root main h1:not(.font-mono) { font-size: min(10vw, 2rem); }
+}
+[role="region"] button:focus-visible { outline-offset: -4px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
@@ -15,14 +19,14 @@ button { overflow-wrap: anywhere; }
   }
 
   html {
-    font-family: 'Plus Jakarta Sans', sans-serif;
+    font-family: 'Plus Jakarta Sans Variable', sans-serif;
     background-color: #F5F0E8;
     color: #1A1A1A;
     -webkit-font-smoothing: antialiased;
   }
 
   h1, h2, h3, h4, h5, h6 {
-    font-family: 'Syne', sans-serif;
+    font-family: 'Syne Variable', sans-serif;
   }
 
   code, pre, .font-mono {

@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import HomePage from './pages/HomePage'
-import ProtectedRoute from './components/ProtectedRoute'
+const ProtectedRoute = lazy(() => import('./components/ProtectedRoute'))
 
 const LobbyPage = lazy(() => import('./pages/LobbyPage'))
 const GamePage = lazy(() => import('./pages/GamePage'))

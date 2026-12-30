@@ -38,18 +38,19 @@ export default function GamePage() {
     {active ? <CountdownTimer remaining={remaining} total={state.totalSec} /> :
       <p className="mt-4 font-mono">{phase === 'COUNTDOWN' ? 'Starting' : 'Next round'} in {remaining}s</p>}
     <p role="status" className="py-3 text-sm font-semibold">
-      {myCell != null ? 'Answer saved' : pending ? 'Saving your answer…' :
+      {!connected || syncError ? 'Answers paused while reconnecting.' : myCell != null ? 'Answer saved' : pending ? 'Saving your answer…' :
         active && remaining ? 'Choose one word. Your first selection is final.' : 'Wait for the next clue.'}
     </p>
+    <span className="sr-only" role="status">{active && remaining === 5 ? 'Five seconds remaining' : ''}</span>
     <div className="overflow-x-auto pb-2" tabIndex={0} aria-label="Word board" role="region">
-      <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${grid[0].length}, minmax(64px, 1fr))` }}>
+      <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${grid[0].length}, minmax(54px, 1fr))` }}>
         {grid.flat().map((word, index) => <GridCell key={word} word={word}
           state={index === (myCell ?? pending?.cellIndex) ? 'selected' : 'idle'}
           disabled={disabled} onSelect={() => choose(index)} />)}
       </div>
     </div>
     {isHost && <details className="mt-4">
-      <summary>Manage players</summary>
+      <summary className="min-h-12 py-3">Manage players</summary>
       {players.filter(p => p.playerId !== playerId).map(p =>
         <button key={p.playerId} className="min-h-12 px-3 border-2 border-ink" onClick={() =>
           roomService.kickPlayer(code, p.playerId).catch(() => toast.error('Could not remove player'))}>

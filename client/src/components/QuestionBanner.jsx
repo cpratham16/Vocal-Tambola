@@ -7,9 +7,9 @@ export default function QuestionBanner({ clueType, clueWord, round, total }) {
         <AnimatePresence mode="wait">
             <motion.div
                 key={round}
-                initial={{ opacity: 0, scale: 0.96, y: 20 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 1.04 }}
+                initial={{ scale: 0.96, y: 20 }}
+                animate={{ scale: 1, y: 0 }}
+                exit={{ scale: 1.04 }}
                 transition={gentleSpring}
                 className="bg-ink-blue border-3 border-ink rounded-lg p-5 text-center w-full"
             >
@@ -25,7 +25,7 @@ export default function QuestionBanner({ clueType, clueWord, round, total }) {
                 <p className="font-body text-sm text-paper mb-2">
                     Find the {clueType?.toLowerCase()} of
                 </p>
-                <h2 className="font-display font-extrabold text-4xl text-paper tracking-tight leading-none">
+                <h2 className="font-display font-extrabold text-2xl sm:text-4xl text-paper tracking-tight leading-none">
                     {clueWord}
                 </h2>
             </motion.div>
