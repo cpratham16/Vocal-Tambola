@@ -94,9 +94,26 @@ The same 50 × 20 scenario ran again with G1, a 352 MiB maximum Java heap and a 
 
 Spring reached 402% CPU and 767 MiB, PostgreSQL 92% and 99 MiB, and Caddy 48% and 265 MiB. A smaller Java heap did not reduce peak container use. The release therefore keeps the 352 MiB heap and gives Spring a **1 GiB container limit** for additional non-heap headroom. Both tables above used the former 768 MiB limit. Budget separately for PostgreSQL, Caddy, the operating system and backups.
 
+### Final release configuration
+
+The 1 GiB configuration was rerun with the same five-room batches, 20 players per room and periodic reconciliation. All 50 rooms overlapped and all 1,000 players finished. The driver counted 20,000 expected phase events, 10,000 matching accepted submissions, 7,399 presence checks and four recovery reads. No player disconnected and no rank, score or answer discrepancy was detected. The Docker project and temporary files were removed successfully.
+
+Sampled Spring memory peaked at 802 MiB out of 1,024 MiB, leaving 222 MiB in this run. PostgreSQL and Caddy separately peaked at 99 and 265 MiB. Sampled peak CPU was 473%, 80% and 58% respectively. The JVM processor-count setting sizes internal pools and does not enforce a CPU quota.
+
+| Operation | p50 | p95 | p99 | Maximum |
+|---|---:|---:|---:|---:|
+| Start | 268 | 762 | 960 | 983 |
+| Scheduler | 27 | 54 | 84 | 146 |
+| Round signal | 34 | 138 | 446 | 567 |
+| Clue | 8 | 91 | 439 | 520 |
+| Receipt | 6 | 83 | 355 | 547 |
+| Results | 48 | 195 | 279 | 313 |
+
+The round-signal and receipt p95s were below 200 ms, but p99s were above it. These figures measure a single-host synthetic run. In particular, the faster starts in smaller batches cannot be used to predict the impact of starting all 50 rooms together.
+
 ## Deployment decision
 
 - Keep the default admission limit at one room. To pilot three rooms on a measured host, set `MAX_ROOMS=3` and `MAX_SOCKETS=160` before recreating the app. Check shared-IP admission and leave capacity for reconnects. A single person with multiple tabs can use more than one socket.
-- These runs exercised one short match per room under synthetic conditions. The 200 ms target is not met for every sample. Tail latency, the startup 503 and the memory ceiling rule out treating 1,000 concurrent players as certified capacity. Larger stages of 50 × 40, 100 and 500 rooms remain unverified.
+- These runs exercised one short match per room under synthetic conditions. The 200 ms target is not met for every sample. Tail latency, the startup 503 and the memory ceiling rule out treating 1,000 concurrent players as certified capacity. With the slowest 1% above the target and limited memory headroom, stages of 50 × 40, 100 and 500 rooms remain unverified.
 - Before expanding, repeat burst and staggered starts on the deployment host, run a sustained soak with real browsers and reconnects, and collect memory, GC, CPU, scheduler delay, database lock waits and missed receipts. Pause expansion on lost events, overloaded admission, score divergence or insufficient headroom. Increases to per-address quotas for the test are confined to the isolated Compose project.
 - The client entry chunk decreased from 507.71 to 398.26 kB (163.66 to 127.87 kB gzip) after moving small animations to CSS. The clock updates the board at visible second boundaries and recalculates after background throttling.

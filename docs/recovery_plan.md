@@ -19,7 +19,7 @@ The checklist below is the original acceptance plan. This table records the impl
 
 ### Multi-room follow-up
 
-See the [load report](load-testing.md) for reproducible tests, concurrency limits and latency distributions. The round protocol now publishes the active clue and deadline. Clients check the revision through a compact presence response and repair gaps with an authenticated snapshot. Round closure runs in bounded parallel batches. Admission remains configurable.
+See the [load report](load-testing.md) for reproducible tests, concurrency limits and latency distributions. The 1 GiB release completed a local 50-room run with 1,000 synthetic players and 10,000 verified answers. Round-signal p95 was 138 ms and p99 was 446 ms. Five rooms started per batch. Larger rollouts remain gated on tail latency and capacity. The round protocol now publishes the active clue and deadline. Clients check the revision through a compact presence response and repair gaps with an authenticated snapshot. Round closure runs in bounded parallel batches. Admission remains configurable.
 
 ### Earlier single-room measurement
 
