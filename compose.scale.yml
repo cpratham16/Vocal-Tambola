@@ -20,6 +20,15 @@ services:
       - plan_cache_mode=force_generic_plan
       - -c
       - max_parallel_workers_per_gather=0
+  web:
+    mem_limit: 5200m
+    ulimits:
+      nofile:
+        soft: 131072
+        hard: 131072
+    environment:
+      GOMEMLIMIT: 4200MiB
+      GOMAXPROCS: "2"
   app:
     mem_limit: 3600m
     ulimits:

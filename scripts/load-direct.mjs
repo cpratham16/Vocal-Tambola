@@ -1,4 +1,4 @@
-// A direct, private-network benchmark. Does not open a backend port on the host.
+// Private Compose network only. --https exercises Caddy without a host backend port.
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -6,18 +6,19 @@ import { withStack } from './isolated-stack.mjs'
 
 const rooms = Number(process.argv[2])
 const players = Number(process.argv[3])
-assert.ok(Number.isInteger(rooms) && rooms > 0 && rooms <= 500 && [20,40].includes(players),
-  'Usage: node scripts/load-direct.mjs <1-500 rooms> <20 or 40 players>')
+const https = process.argv[4] === '--https'
+assert.ok(process.argv.length === (https ? 5 : 4) && Number.isInteger(rooms) && rooms > 0 && rooms <= 500 && [20,40].includes(players),
+  'Usage: node scripts/load-direct.mjs <1-500 rooms> <20 or 40 players> [--https]')
 const image = 'wordbingo-driver:' + randomUUID()
 function docker(...args) {
   return execFileSync('docker',args,{stdio:['ignore','pipe','inherit'],encoding:'utf8'}).trim()
 }
 docker('build','-q','-t',image,'scripts/scale')
 try {
-  await withStack(async ({compose,sql,project}) => {
+  await withStack(async ({compose,sql,project,ca}) => {
     const name = project + '-driver'
     const ids = compose('ps','-q').split(/\s+/)
-    console.log('Direct Spring HTTP and WebSocket run',rooms,'rooms x',players,'players')
+    console.log(https ? 'Caddy HTTPS and WSS run' : 'Direct Spring HTTP and WebSocket run',rooms,'rooms x',players,'players')
     sql('create extension if not exists pg_stat_statements')
     function databaseStats() {
       // Print only aggregate counters and fixed labels, never SQL or parameters.
@@ -41,9 +42,12 @@ try {
         from pg_stat_user_tables where relname in
         ('rooms','players','game_sessions','player_scores','player_responses')`))
     }
-    const child = spawn('docker',['run','--rm','--name',name,'--network',project+'_ingress',
-      '--memory','1100m','--ulimit','nofile=65536:65536','--read-only','--cap-drop=ALL',
-      '-e','GOMEMLIMIT=800MiB','-e','GOMAXPROCS=2',image,String(rooms),String(players)],{stdio:'inherit'})
+    const child = spawn('docker',['run','--rm','-i','--name',name,'--network',project+(https ? '_front' : '_ingress'),
+      '--memory',https ? '2400m' : '1100m','--ulimit','nofile=65536:65536','--read-only','--cap-drop=ALL',
+      '-e',https ? 'GOMEMLIMIT=1800MiB' : 'GOMEMLIMIT=800MiB','-e','GOMAXPROCS=2',
+      image,String(rooms),String(players),...(https ? ['--https'] : [])],{stdio:['pipe','inherit','inherit']})
+    child.stdin.on('error',error => { if (error.code !== 'EPIPE') console.error(error.code) })
+    child.stdin.end(https ? ca : '')
     const resource = setInterval(() => {
       try {
         console.log(docker('stats','--no-stream','--format','{{.Name}} {{.CPUPerc}} {{.MemUsage}}',...ids,name))
@@ -69,7 +73,7 @@ try {
     assert.equal(sql('select count(*) from player_scores where rank is not null'),String(rooms*players))
     assert.equal(sql('select count(*) from player_responses where command_id is not null'),String(rooms*players*10))
     console.log('PASS: database counts verified')
-  }, {rooms,players,direct:true})
+  }, {rooms,players,direct:!https,https})
 } finally {
   docker('image','rm',image)
 }

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { setDefaultCACertificates } from 'node:tls'
 import { randomBytes } from 'node:crypto'
 import { mkdtempSync, mkdirSync, writeFileSync, unlinkSync, rmdirSync } from 'node:fs'
-import { request } from 'node:https'
+import { Agent, request } from 'node:https'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -31,14 +31,20 @@ export async function withStack(run, load) {
       APP_JOINSPERMINUTE:String(Math.max(180,population)),
       APP_RATEKEYS:String(Math.max(20000,population*5+100))
     }}
-    if (load.direct) {
+    if (load.direct || load.https) {
       files.push('-f','compose.scale.yml')
       if (population <= 10000) {
         app.mem_limit = '2800m'
         app.environment.JAVA_TOOL_OPTIONS = '-XX:ActiveProcessorCount=4 -Xmx1440m -XX:+UseG1GC -XX:MaxGCPauseMillis=50 -XX:+ExitOnOutOfMemoryError'
       }
     }
-    writeFileSync(override, JSON.stringify({services:{app}}))
+    const settings = {services:{app}}
+    if (load.https) {
+      // The TLS driver has no route to Spring or PostgreSQL.
+      settings.networks = {front:{internal:true}}
+      settings.services.web = {networks:['front']}
+    }
+    writeFileSync(override, JSON.stringify(settings))
     files.push('-f',override)
   }
   function compose(...args) {
@@ -49,12 +55,15 @@ export async function withStack(run, load) {
   const sql = (query, target = 'wordbingo') =>
     db('psql','-U','bootstrap','-d',target,'-v','ON_ERROR_STOP=1','-Atc',query)
   let ca
+  // Keep the HTTP request queue inside the timed operation, and reuse TLS
+  // sessions instead of opening hundreds of fresh connections on GAME_END.
+  const agent = new Agent({keepAlive:true, maxSockets:48, maxFreeSockets:48, timeout:30000})
   function call(path, expected = 200, body, token) {
     const headers = { Host: 'localhost', Origin: 'https://localhost' }
     if (body) headers['Content-Type'] = 'application/json'
     if (token) headers.Authorization = 'Bearer ' + token
     return new Promise((resolve,reject) => {
-      const req = request({ hostname:'127.0.0.1', port:18443, servername:'localhost', ca,
+      const req = request({ hostname:'127.0.0.1', port:18443, servername:'localhost', ca, agent,
         path, method:body ? 'POST' : 'GET', headers, timeout:12000 }, res => {
         let text = ''; res.setEncoding('utf8')
         res.on('error',reject)
@@ -93,7 +102,7 @@ export async function withStack(run, load) {
     compose('up','--build','--wait','--wait-timeout','180')
     ca = compose('exec','-T','web','cat','/data/caddy/pki/authorities/local/root.crt')
     setDefaultCACertificates([ca])
-    await run({compose, db, sql, call, eventually, marker, project})
+    await run({compose, db, sql, call, eventually, marker, project, ca})
   } catch (error) {
     try {
       const log = compose('logs','--tail','400','app','db','web')
@@ -103,6 +112,7 @@ export async function withStack(run, load) {
     } catch { /* Preserve the original error. */ }
     throw error
   } finally {
+    agent.destroy()
     try {
       compose('down','--volumes','--remove-orphans')
     } finally {

@@ -1,0 +1,29 @@
+name: HTTPS scale
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/https-scale.yml']
+permissions:
+  contents: read
+
+jobs:
+  https:
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Measure 500 rooms through Caddy with verified TLS
+        shell: bash
+        run: |
+          ulimit -n 131072
+          nproc
+          free -m
+          node scripts/load-direct.mjs 500 40 --https | tee "$RUNNER_TEMP/https.log"
+      - name: Enforce p99 below 200 ms
+        run: node scripts/check-latency.mjs "$RUNNER_TEMP/https.log"

@@ -8,7 +8,7 @@ assert.ok(file && (!strict || strict === '--all-samples'),
   'Usage: node scripts/check-latency.mjs <log> [--all-samples]')
 const log = readFileSync(file,'utf8')
 const reports = [...log.matchAll(/^Report (.+)$/gm)]
-const direct = [...log.matchAll(/^Direct Spring HTTP and WebSocket run (\d+) rooms x (\d+) players\s*$/gm)]
+const direct = [...log.matchAll(/^(?:Direct Spring HTTP and WebSocket|Caddy HTTPS and WSS) run (\d+) rooms x (\d+) players\s*$/gm)]
 assert.equal(reports.length + direct.length,1,'Expected exactly one benchmark')
 let ms, clients
 if (reports.length) {
@@ -20,6 +20,11 @@ if (reports.length) {
   ms = report.ms
 } else {
   clients = Number(direct[0][1]) * Number(direct[0][2])
+  if (direct[0][0].startsWith('Caddy')) {
+    const proof = log.match(/^Verified HTTPS requests=(\d+) WSS sockets=(\d+)\s*$/m)
+    assert.ok(proof && Number(proof[1]) >= 2*clients + Number(direct[0][1]) &&
+      Number(proof[2]) === clients, 'Missing verified TLS clients')
+  }
   assert.ok(/^PASS: database counts verified\s*$/m.test(log),'Incomplete backend run')
   ms = {}
   for (const match of log.matchAll(/^(\w+) n=(\d+) p50=-?\d+ p95=-?\d+ p99=(-?\d+) max=(-?\d+) ms\s*$/gm)) {

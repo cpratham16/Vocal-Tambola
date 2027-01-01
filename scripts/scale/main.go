@@ -3,11 +3,15 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"sort"
@@ -20,8 +24,9 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-const api = "http://app:8080/api/"
-const endpoint = "ws://app:8080/ws/websocket"
+var api = "http://app:8080/api/"
+var endpoint = "ws://app:8080/ws/websocket"
+
 const rounds = 10
 
 var client = &http.Client{
@@ -31,6 +36,29 @@ var client = &http.Client{
 }
 var buffers sync.Pool
 var dialer = websocket.Dialer{HandshakeTimeout: 15 * time.Second, ReadBufferSize: 1024, WriteBufferSize: 512, WriteBufferPool: &buffers}
+var secure bool
+var verifiedHTTP, verifiedWS atomic.Int64
+
+// Route only to the isolated Caddy service. Keep localhost for SNI, certificate
+// validation and browser-style Origin checks. Trust only this run's public CA.
+func configureHTTPS() {
+	pem, err := io.ReadAll(io.LimitReader(os.Stdin, 16384))
+	roots := x509.NewCertPool()
+	check(err == nil && roots.AppendCertsFromPEM(pem), "missing test CA")
+	tlsConfig := &tls.Config{RootCAs: roots, ServerName: "localhost", MinVersion: tls.VersionTLS12}
+	dial := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		return (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "tcp", "web:443")
+	}
+	transport := client.Transport.(*http.Transport)
+	transport.DialContext = dial
+	transport.TLSClientConfig = tlsConfig
+	dialer.NetDialContext = dial
+	dialer.TLSClientConfig = tlsConfig.Clone()
+	api = "https://localhost/api/"
+	endpoint = "wss://localhost/ws/websocket"
+	secure = true
+}
+
 var connected, events, receipts, finished, presence, started, closed atomic.Int64
 var mu sync.Mutex
 var samples = map[string][]int64{}
@@ -70,12 +98,20 @@ func call(path, body, token string, status int, dst any) {
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
+	if secure {
+		req.Header.Set("Origin", "https://localhost")
+	}
+	start := time.Now()
 	res, err := client.Do(req)
 	if err != nil {
 		progress()
 		log.Fatalf("%s transport error (%T), deadline exceeded=%t", method, err, errTimeout(err))
 	}
 	defer res.Body.Close()
+	if secure {
+		check(res.TLS != nil && len(res.TLS.VerifiedChains) > 0 && res.Header.Get("Strict-Transport-Security") != "", "unverified HTTPS response")
+		verifiedHTTP.Add(1)
+	}
 	if res.StatusCode != status {
 		var e struct{ Error string }
 		json.NewDecoder(res.Body).Decode(&e)
@@ -93,12 +129,21 @@ func call(path, body, token string, status int, dst any) {
 		err = json.NewDecoder(res.Body).Decode(dst)
 	}
 	check(err == nil, "invalid API response")
+	elapsed := time.Since(start).Milliseconds()
+	switch {
+	case path == "rooms":
+		record("create", elapsed)
+	case strings.HasSuffix(path, "/join"):
+		record("join", elapsed)
+	case strings.HasSuffix(path, "/presence"):
+		record("presence", elapsed)
+	}
 }
 
 type member struct{ RoomCode, PlayerID, Token string }
 type event struct {
 	Event, SessionID, CommandID, Phase string
-	Reason                            string
+	Reason                             string
 	Accepted                           bool
 	Deadline, Revision, ServerTime     int64
 	CurrentRound                       int
@@ -195,12 +240,23 @@ func uuid() string {
 }
 func (m member) play(r *room, i int, ready, completed *sync.WaitGroup) {
 	defer completed.Done()
-	ws, _, err := dialer.Dial(endpoint, nil)
+	headers := http.Header{}
+	if secure {
+		headers.Set("Origin", "https://localhost")
+	}
+	start := time.Now()
+	ws, _, err := dialer.Dial(endpoint, headers)
 	if err != nil {
 		progress()
 		log.Fatalf("WS handshake failed (%T)", err)
 	}
 	defer ws.Close()
+	if secure {
+		conn, ok := ws.UnderlyingConn().(*tls.Conn)
+		check(ok && len(conn.ConnectionState().VerifiedChains) > 0, "unverified WSS socket")
+		verifiedWS.Add(1)
+	}
+	record("handshake", time.Since(start).Milliseconds())
 	ws.SetReadLimit(32768)
 	send := func(frame string) {
 		ws.SetWriteDeadline(time.Now().Add(8 * time.Second))
@@ -294,7 +350,9 @@ func (m member) play(r *room, i int, ready, completed *sync.WaitGroup) {
 	}
 }
 func main() {
-	if len(os.Args) != 3 {
+	if len(os.Args) == 4 && os.Args[3] == "--https" {
+		configureHTTPS()
+	} else if len(os.Args) != 3 {
 		log.Fatal("expected room and player counts")
 	}
 	rooms, _ := strconv.Atoi(os.Args[1])
@@ -348,7 +406,13 @@ func main() {
 	progress()
 	expected := int64(rooms * seats * rounds)
 	check(peak.Load() == int64(rooms) && receipts.Load() == expected && events.Load() == expected*2 && finished.Load() == int64(rooms*seats), "incomplete or non-overlapping games")
-	for _, key := range []string{"start", "scheduler", "signal", "clue", "receipt", "results"} {
+	if secure {
+		check(verifiedWS.Load() == int64(rooms*seats) && verifiedHTTP.Load() >= int64(rooms*(2*seats+1))+presence.Load(), "missing TLS verifications")
+		fmt.Printf("Verified HTTPS requests=%d WSS sockets=%d\n", verifiedHTTP.Load(), verifiedWS.Load())
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, key := range []string{"start", "scheduler", "signal", "clue", "receipt", "results", "create", "join", "handshake", "presence"} {
 		a := samples[key]
 		sort.Slice(a, func(i, j int) bool { return a[i] < a[j] })
 		q := func(p int) int64 { return a[(len(a)*p+99)/100-1] }
