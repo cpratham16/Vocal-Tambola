@@ -21,7 +21,6 @@ jobs:
       - name: Measure 500 rooms through Caddy with verified TLS
         shell: bash
         run: |
-          ulimit -n 131072
           nproc
           free -m
           node scripts/load-direct.mjs 500 40 --https | tee "$RUNNER_TEMP/https.log"
