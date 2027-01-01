@@ -33,6 +33,8 @@ async function accessible(page) {
 }
 
 test('play through two matches with reload, reconnection and removal', async ({ browser, page }) => {
+  const sockets = []
+  page.on('websocket', ws => sockets.push(new URL(ws.url()).protocol))
   const guestContext = await browser.newContext({ viewport: { width: 375, height: 800 } })
   const guest = await guestContext.newPage()
   const visitor = await browser.newPage()
@@ -71,8 +73,14 @@ test('play through two matches with reload, reconnection and removal', async ({ 
     await expect(p.getByRole('heading', { level: 3 })).toHaveCount(10)
     await expect(p.getByText('Visitor', { exact:true })).toHaveCount(0)
   }
+  const firstReview = p => p.getByRole('heading', { level: 3 }).first().locator('..')
+  await expect(firstReview(page)).not.toContainText('Skipped')
+  await expect(firstReview(guest)).toContainText('Skipped')
+  expect(sockets.length).toBeGreaterThan(0)
+  if (process.env.E2E_RELEASE) expect(sockets.every(protocol => protocol === 'wss:')).toBe(true)
   await accessible(page)
   await page.getByText('Play Again').click()
+  expect(await page.evaluate(() => sessionStorage.getItem('wordbingo.member') === null)).toBe(true)
   await guest.getByText('Play Again').click()
   const second = await create(page, 'New host')
   expect(second).not.toBe(code)
@@ -109,6 +117,42 @@ test('classroom capacity, zoom, clipboard fallback and host handover', async ({p
   await expect(guest.getByRole('button',{name:'Start Game'})).toBeEnabled()
   await expect(guest.getByText('39 / 40 players')).toBeVisible()
   await guest.close()
+})
+
+test('separate classrooms isolate rosters, controls and saved links', async ({browser,page,request}) => {
+  const other = await browser.newPage()
+  const student = await browser.newPage()
+  try {
+    await page.goto('/')
+    await other.goto('/')
+    const first = await create(page,'North teacher')
+    const second = await create(other,'South teacher')
+    expect(second).not.toBe(first)
+    await join(student, first.toLowerCase(), 'North learner')
+    await expect(page.getByRole('button', {name:'Start Game'})).toBeEnabled()
+    await expect(student.getByRole('button', {name:'Start Game'})).toHaveCount(0)
+    await expect(other.getByText('Need at least 2 players')).toBeVisible()
+    await expect(other.getByText('North learner')).toHaveCount(0)
+    // A room code and a different classroom's membership grant no access.
+    for (const resource of ['state','results']) {
+      const res = await request.get('/api/game/' + first + '/' + resource)
+      expect(res.status()).toBe(401)
+    }
+    await student.goto('/room/' + second + '/lobby')
+    await expect(student.getByLabel('Your Name')).toBeVisible()
+    await expect(student.getByText('South teacher')).toHaveCount(0)
+    await student.goto('/room/' + first + '/lobby')
+    await expect(student.getByText('Waiting for host', {exact:false})).toBeVisible()
+    await student.getByRole('button', {name:'Leave', exact:true}).click()
+    await expect(student.getByLabel('Your Name')).toBeVisible()
+    await expect(page.getByText('Need at least 2 players')).toBeVisible()
+    await student.goto('/room/' + first + '/lobby')
+    await expect(student.getByLabel('Your Name')).toBeVisible()
+    await expect(student.getByText('North teacher')).toHaveCount(0)
+  } finally {
+    await student.close()
+    await other.close()
+  }
 })
 
 test('home form supports keyboard input and accessible errors', async ({page}) => {

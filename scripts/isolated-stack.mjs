@@ -20,7 +20,15 @@ export async function withStack(run, load) {
     HTTP_BIND: '127.0.0.1:18080', HTTPS_BIND: '127.0.0.1:18443', MAX_ROOMS: '2', MAX_SOCKETS: '100'
   }
   const files = ['-f','compose.production.yml']
-  if (load) {
+  if (load?.browser) {
+    // Allow only this loopback origin for the disposable browser rehearsal.
+    env.MAX_ROOMS = '6'
+    const override = join(dir,'load.json')
+    writeFileSync(override, JSON.stringify({services:{app:{environment:{
+      APP_ORIGINS:'https://localhost:18443'
+    }}}}))
+    files.push('-f',override)
+  } else if (load) {
     env.MAX_ROOMS = String(load.rooms)
     env.MAX_SOCKETS = String(load.rooms * load.players + 16)
     // All synthetic clients use one address. Keep the production IP limits unchanged.
