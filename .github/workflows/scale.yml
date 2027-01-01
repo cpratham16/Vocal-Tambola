@@ -27,5 +27,5 @@ jobs:
           nproc
           free -m
           df -h /
-      - name: Play ten rounds in 500 overlapping rooms of 40
+      - name: Play ten rounds in 500 overlapping rooms of 40 and profile database work
         run: node scripts/load-direct.mjs 500 40

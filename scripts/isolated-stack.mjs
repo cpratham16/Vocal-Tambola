@@ -39,7 +39,17 @@ export async function withStack(run, load) {
       const heap = population > 10000 ? 2560 : 1440
       app.environment.JAVA_TOOL_OPTIONS = `-XX:ActiveProcessorCount=4 -Xmx${heap}m -XX:+UseG1GC -XX:MaxGCPauseMillis=50 -XX:+ExitOnOutOfMemoryError`
     }
-    writeFileSync(override, JSON.stringify({services:{app}}))
+    const services = {app}
+    if (load.direct) {
+      // Keep durable commits. Refresh planner statistics promptly as an empty
+      // benchmark database grows to hundreds of thousands of rows.
+      services.db = {command:['postgres','-c','shared_preload_libraries=pg_stat_statements',
+        '-c','pg_stat_statements.track_planning=on','-c','shared_buffers=256MB',
+        '-c','autovacuum_naptime=5s','-c','random_page_cost=1.1','-c','jit=off',
+        '-c','plan_cache_mode=force_generic_plan','-c','max_parallel_workers_per_gather=0']}
+      app.environment.DB_URL = 'jdbc:postgresql://db:5432/wordbingo?prepareThreshold=1'
+    }
+    writeFileSync(override, JSON.stringify({services}))
     files.push('-f',override)
   }
   function compose(...args) {

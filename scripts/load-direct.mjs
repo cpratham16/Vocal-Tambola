@@ -18,6 +18,29 @@ try {
     const name = project + '-driver'
     const ids = compose('ps','-q').split(/\s+/)
     console.log('Direct Spring HTTP and WebSocket run',rooms,'rooms x',players,'players')
+    sql('create extension if not exists pg_stat_statements')
+    function databaseStats() {
+      // Print only aggregate counters and fixed labels, never SQL or parameters.
+      console.log(sql(`
+        select 'query', case
+          when query ilike '%with slot as%' then 'answer'
+          when query ilike '%with member as%' then 'presence'
+          when query ilike '%insert into player_responses%' then 'misses'
+          when query ilike '%update player_scores%' then 'scores'
+          when query ilike '%from player_responses%' then 'responses'
+          when query ilike '%from player_scores%' then 'standings'
+          when query ilike '%from players%' then 'players'
+          when query ilike '%game_sessions%' then 'sessions'
+          else 'other' end,
+          calls,round(total_plan_time::numeric),round(total_exec_time::numeric),
+          round(max_exec_time::numeric),shared_blks_hit/greatest(1,calls)
+        from pg_stat_statements where userid='wordbingo'::regrole
+        order by total_exec_time+total_plan_time desc limit 6`))
+      console.log(sql(`
+        select 'scans',relname,seq_scan,seq_tup_read,idx_scan,n_live_tup
+        from pg_stat_user_tables where relname in
+        ('rooms','players','game_sessions','player_scores','player_responses')`))
+    }
     const child = spawn('docker',['run','--rm','--name',name,'--network',project+'_ingress',
       '--memory','1100m','--ulimit','nofile=65536:65536','--read-only','--cap-drop=ALL',
       '-e','GOMEMLIMIT=800MiB','-e','GOMAXPROCS=2',image,String(rooms),String(players)],{stdio:'inherit'})
@@ -40,6 +63,7 @@ try {
     } finally {
       clearInterval(resource)
       clearTimeout(watchdog)
+      databaseStats()
     }
     assert.equal(sql("select count(*) from rooms where status='FINISHED'"),String(rooms))
     assert.equal(sql('select count(*) from player_scores where rank is not null'),String(rooms*players))
