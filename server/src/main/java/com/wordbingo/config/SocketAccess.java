@@ -38,9 +38,11 @@ public class SocketAccess implements ChannelInterceptor {
             case SUBSCRIBE, SEND -> {
                 var m = sessions.get(id);
                 if (m == null || !m.equals(a.getUser()) || !limits.allow(m.getName() + ":socket", 120)) throw denied();
-                membership.check(m);
+                if (m.expired()) throw denied();
                 String dest = a.getDestination();
+                // Answer writes recheck membership and removal under the database lock.
                 if (a.getCommand() == StompCommand.SUBSCRIBE) {
+                    membership.check(m);
                     if (!Set.of("/topic/game/" + m.room(), "/topic/room/" + m.room(),
                             "/user/queue/receipts").contains(dest)) throw denied();
                 } else if (!("/app/game/" + m.room() + "/answer").equals(dest)) throw denied();

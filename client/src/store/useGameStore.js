@@ -14,6 +14,19 @@ export const useGameStore = create((set, get) => ({
     const myCell = data.myCell ?? (sameRound ? previous.myCell : undefined)
     set({ state: { ...data, myCell, localDeadline: Date.now() + data.deadline - data.serverTime }, pending })
   },
+  applyCountdown: event => {
+    if (get().state || event.event !== 'GAME_STARTING' || event.phase !== 'COUNTDOWN' ||
+        !event.sessionId || event.revision !== 1 || event.currentRound !== 0 ||
+        !Number.isFinite(event.deadline) || !Number.isFinite(event.serverTime) ||
+        ![10, 15, 20, 25].includes(event.totalSec) ||
+        ![10, 15, 20, 25, 30].includes(event.totalRounds)) return false
+    const [rows, cols] = event.totalRounds <= 15 ? [4, 5] : event.totalRounds === 20 ? [5, 6] : [6, 6]
+    if (!Array.isArray(event.grid) || event.grid.length !== rows ||
+        !event.grid.every(row => Array.isArray(row) && row.length === cols &&
+          row.every(word => typeof word === 'string' && word))) return false
+    get().snapshot(event)
+    return true
+  },
   applyPhase: event => {
     const { state } = get()
     if (!state || event.sessionId !== state.sessionId || !Number.isInteger(event.revision)) return false

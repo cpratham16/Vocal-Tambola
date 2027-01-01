@@ -18,6 +18,17 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     @Value("${app.origins:http://localhost:5173,http://127.0.0.1:5173}")
     private String[] origins;
 
+    @org.springframework.context.annotation.Bean
+    static org.springframework.beans.factory.config.BeanPostProcessor exactSubscriptions() {
+        return new org.springframework.beans.factory.config.BeanPostProcessor() {
+            @Override public Object postProcessBeforeInitialization(Object bean, String name) {
+                if (bean instanceof org.springframework.messaging.simp.broker.SimpleBrokerMessageHandler broker)
+                    broker.setSubscriptionRegistry(new RoomSubscriptions());
+                return bean;
+            }
+        };
+    }
+
     @Override public void configureMessageBroker(MessageBrokerRegistry config) {
         config.enableSimpleBroker("/topic", "/queue");
         config.setApplicationDestinationPrefixes("/app");

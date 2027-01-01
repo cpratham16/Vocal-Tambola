@@ -56,14 +56,17 @@ public class ScoringEngine {
                     won = true;
                 }
             }
-            updates.add(new Object[]{correct,score,streak,id,entry.player(),round});
+            // New response rows already represent zero points, no mark and no streak.
+            // A miss still resets a nonzero streak, even if no score is awarded.
+            if (!correct && entry.streak() == 0) continue;
+            if (correct) updates.add(new Object[]{true,score,streak,id,entry.player(),round});
             totals.add(new Object[]{score+bonus,correct ? 1 : 0,streak,streak,bonus>0,bonus,id,entry.player()});
         }
-        db.batchUpdate("""
+        if (!updates.isEmpty()) db.batchUpdate("""
             update player_responses set is_correct=?, score_earned=?, streak_at_time=?
             where session_id=? and player_id=? and round_index=?
             """,updates);
-        db.batchUpdate("""
+        if (!totals.isEmpty()) db.batchUpdate("""
             update player_scores set total_score=total_score+?,correct_count=correct_count+?,
                 current_streak=?,max_streak=greatest(max_streak,?),bingo_achieved=bingo_achieved or ?,
                 bingo_bonus=bingo_bonus+? where session_id=? and player_id=?

@@ -52,7 +52,10 @@ public class SecurityConfig {
                     } else {
                         Membership.Member member;
                         try {
-                            member = membership.authenticate(req.getHeader("Authorization"));
+                            String auth = req.getHeader("Authorization");
+                            // Presence checks membership, expiry and removal in its heartbeat query.
+                            member = "POST".equals(req.getMethod()) && path.matches("/api/rooms/[A-Za-z0-9]{6}/presence")
+                                    ? membership.verifyToken(auth) : membership.authenticate(auth);
                         } catch (ResponseStatusException e) {
                             fail(res, e.getStatusCode().value(), "ACCESS_DENIED");
                             return;

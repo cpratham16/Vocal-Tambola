@@ -46,27 +46,46 @@ public class GameStore {
                 now >= deadline - seconds * 1000L && now < deadline;
     }
 
-    record AnswerSlot(UUID id, String phase, int round, long deadline, int seconds, String word) {
-        boolean accepting(int requested, long now) {
-            return isOpen(phase,round,deadline,seconds,requested,now);
-        }
-    }
-
-    // Read just the selected word. Lock the round against closure and serialize
-    // retries for this player without blocking answers from other participants.
-    Optional<AnswerSlot> forAnswer(String code, UUID session, UUID player, int cell) {
-        return db.query("""
-                select g.id,g.phase,g.current_round,g.deadline_ms,r.time_per_question,
+    // One statement per accepted answer. The shared locks exclude round closure and
+    // moderation until commit. Unique constraints arbitrate simultaneous retries.
+    String recordAnswer(String code, UUID player, GameOrchestrator.Answer answer, long now) {
+        int index = answer.cellIndex();
+        String outcome = db.queryForObject("""
+            with slot as materialized (
+                select g.id,g.current_round,g.deadline_ms,
+                    g.phase='ROUND_ACTIVE' and g.current_round=? and
+                      ? >= g.deadline_ms-r.time_per_question*1000 and ? < g.deadline_ms as open,
                     case when ? between 0 and g.grid_rows*g.grid_cols-1 then
-                        g.grid -> (? / g.grid_cols) ->> (? % g.grid_cols) end
+                        g.grid -> (? / g.grid_cols) ->> (? % g.grid_cols) end as word
                 from rooms r join game_sessions g on g.id=r.attempt_id
                 join player_scores s on s.session_id=g.id
                 join players p on p.id=s.player_id and p.room_id=r.id
                 where r.code=? and g.id=? and p.id=? and not p.is_kicked
-                for share of r,g for update of s
-                """,(rs,n) -> new AnswerSlot(rs.getObject(1,UUID.class),rs.getString(2),
-                    rs.getInt(3),rs.getLong(4),rs.getInt(5),rs.getString(6)),
-                cell,cell,cell,code,session,player).stream().findFirst();
+                  and (r.status='ACTIVE' or (r.status='FINISHED' and r.expires_at>now()))
+                for share of r,g,p
+            ), saved as (
+                insert into player_responses(session_id,player_id,round_index,command_id,cell_index,
+                    selected_word,received_ms,answered_at,remaining_sec)
+                select id,?,current_round,?,?,word,?,to_timestamp(? / 1000.0),(deadline_ms-?)/1000
+                from slot where open and word is not null
+                on conflict do nothing returning 1
+            )
+            select case when exists(select from saved) then 'ACCEPTED'
+                        when not exists(select from slot) then 'INVALID_SESSION'
+                        when not (select open from slot) then 'ROUND_CLOSED'
+                        when (select word from slot) is null then 'INVALID_CELL'
+                        else 'ALREADY_ANSWERED' end
+            """,String.class,answer.round(),now,now,index,index,index,code,answer.sessionId(),player,
+                player,answer.commandId(),index,now,now,now);
+        if ("ACCEPTED".equals(outcome) || "INVALID_SESSION".equals(outcome)) return outcome;
+        // Use a fresh snapshot after ON CONFLICT waits for a concurrent writer.
+        var previous = db.query("""
+            select round_index,cell_index from player_responses
+            where session_id=? and player_id=? and command_id=?
+            """,(rs,n) -> rs.getInt(1)==answer.round() && rs.getInt(2)==index,
+            answer.sessionId(),player,answer.commandId());
+        if (previous.isEmpty()) return outcome;
+        return previous.get(0) ? "ACCEPTED" : "COMMAND_CONFLICT";
     }
 
     private Match readMatch(String code, String locking) {

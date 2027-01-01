@@ -109,7 +109,8 @@ await withStack(async ({call,compose,sql}) => {
       peakRooms = Math.max(peakRooms, activeRooms.size)
       c.session = event.sessionId
       c.revision = event.revision
-      const state = await json(gamePath+'/state',200,null,token)
+      const state = event.grid ? event : await json(gamePath+'/state',200,null,token)
+      assert.ok(state.grid.flat().length === 20 && !state.questions && !state.myCell, 'Invalid countdown payload')
       assert.ok(state.phase === 'COUNTDOWN' && state.sessionId === c.session,'Missed countdown')
       c.deadline = state.deadline
       samples.start.push(Date.now()-group.started)

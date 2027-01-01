@@ -71,24 +71,30 @@ public class LlmService {
         return bank;
     }
 
-    public static WordBank offline(String difficulty, int count, String type, Random random) {
-        if (!Set.of("EASY","MEDIUM","HARD").contains(difficulty)) throw new IllegalArgumentException();
+    private static final Map<String,List<String[]>> vocabulary = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static List<String[]> loadVocabulary(String difficulty) {
         var file = new ClassPathResource("banks/v1/" + difficulty + ".txt");
         try (var in = new BufferedReader(new InputStreamReader(file.getInputStream(), StandardCharsets.UTF_8))) {
-            var entries = new ArrayList<>(in.lines().map(line -> line.split("\\|")).toList());
-            Collections.shuffle(entries, random);
-            List<Question> questions = new ArrayList<>();
-            List<String> distractors = new ArrayList<>();
-            for (int i = 0; i < GridPolicy.forCount(count).size(); i++) {
-                var row = entries.get(i);
-                if (i >= count) distractors.add(row[0]);
-                else {
-                    String mode = type.equals("MIXED") ? (i % 2 == 0 ? "SYNONYM" : "ANTONYM") : type;
-                    questions.add(new Question(i+1, mode, row[mode.equals("SYNONYM") ? 1 : 2], row[0], row[3], row[4]));
-                }
-            }
-            return validate(new WordBank(questions, distractors), count, type);
+            return in.lines().map(line -> line.split("\\|")).toList();
         } catch (IOException e) { throw new UncheckedIOException(e); }
+    }
+
+    public static WordBank offline(String difficulty, int count, String type, Random random) {
+        if (!Set.of("EASY","MEDIUM","HARD").contains(difficulty)) throw new IllegalArgumentException();
+        var entries = new ArrayList<>(vocabulary.computeIfAbsent(difficulty,LlmService::loadVocabulary));
+        Collections.shuffle(entries, random);
+        List<Question> questions = new ArrayList<>();
+        List<String> distractors = new ArrayList<>();
+        for (int i = 0; i < GridPolicy.forCount(count).size(); i++) {
+            var row = entries.get(i);
+            if (i >= count) distractors.add(row[0]);
+            else {
+                String mode = type.equals("MIXED") ? (i % 2 == 0 ? "SYNONYM" : "ANTONYM") : type;
+                questions.add(new Question(i+1, mode, row[mode.equals("SYNONYM") ? 1 : 2], row[0], row[3], row[4]));
+            }
+        }
+        return validate(new WordBank(questions, distractors), count, type);
     }
 
     public static WordBank validate(WordBank bank, int count, String type) {

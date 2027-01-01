@@ -30,11 +30,24 @@ export default function ProtectedRoute() {
         isHost: room.getState().isHost, displayName: auth.getState().displayName })
       return data
     }
-    const refresh = async (light = false) => {
+    const refresh = async (light = false, completion) => {
       if (stopped || !navigator.onLine) return
       if (busy) { again = true; return }
       busy = true
       try {
+        const current = game.getState().state
+        if (completion && current && current.sessionId === completion.sessionId &&
+            current.revision + 1 === completion.revision) {
+          const { data } = await api.get('/game/' + code + '/results')
+          if (stopped) return
+          if (data.sessionId === current.sessionId) {
+            game.setState({ results: data, pending: null, syncError: false })
+            room.getState().setStatus('FINISHED')
+            lastSync = Date.now()
+            setPage('results')
+            return
+          }
+        }
         if (light === true) {
           const check = await checkPresence()
           if (stopped) return
@@ -78,7 +91,16 @@ export default function ProtectedRoute() {
         if (again && !stopped) { again = false; refresh() }
       }
     }
-    const stop = connectRoom(token, code, refresh)
+    const start = event => {
+      if (busy || stopped || !navigator.onLine || game.getState().syncError ||
+          !room.getState().players.some(p => p.playerId === playerId) ||
+          !game.getState().applyCountdown(event)) return false
+      lastSync = Date.now()
+      room.getState().setStatus('ACTIVE')
+      setPage('game')
+      return true
+    }
+    const stop = connectRoom(token, code, refresh, start)
     refresh()
     // A disconnected tab must disable input even before the socket close arrives.
     const offline = () => game.setState({ syncError: true })

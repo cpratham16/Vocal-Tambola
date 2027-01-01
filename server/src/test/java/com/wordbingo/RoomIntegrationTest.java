@@ -178,7 +178,44 @@ class RoomIntegrationTest {
         String results = http.exchange(path+"/results",HttpMethod.GET,bearer(host),String.class).getBody();
         assertThat(results).contains("\"correctCount\":2","\"maxStreak\":1","\"totalScore\":320","Silent","definition");
         assertThat(http.exchange(path+"/results",HttpMethod.GET,bearer(guest),String.class).getBody())
-                .contains("\"selectedWord\":null").doesNotContain("\"correct\":true");
+                .contains("\"selectedWord\":null").doesNotContain("\"correct\":true","session_id");
+        // A warm review must never bypass expiry or expose the previous caller's picks.
+        db.update("update rooms set expires_at=now()-interval '1 minute' where code=?",code);
+        assertThat(http.exchange(path+"/results",HttpMethod.GET,bearer(host),String.class)
+                .getStatusCode().value()).isEqualTo(403);
+    }
+
+    @Test void checksDeadlineAndMembershipAtTheAnswerWrite() {
+        var host = create();
+        var code = host.get("roomCode").toString();
+        var hostId = java.util.UUID.fromString(host.get("playerId").toString());
+        var guest = http.postForObject("/api/rooms/"+code+"/join",Map.of("displayName","Guest"), Map.class);
+        var guestId = java.util.UUID.fromString(guest.get("playerId").toString());
+        var room = rooms.markGameStarted(code,hostId);
+        var bank = com.wordbingo.service.LlmService.offline("HARD",10,"SYNONYM",new java.util.Random(42));
+        var grid = com.wordbingo.service.GridPolicy.forCount(10).build(bank,new java.util.Random(12));
+        transactions.executeWithoutResult(t -> store.begin(room,grid,bank,clock.now+5000));
+        clock.now = store.get(code,false).deadline();
+        games.advance(code);
+        var game = store.get(code,false);
+        var answer = new com.wordbingo.service.GameOrchestrator.Answer(game.id(),1,0,java.util.UUID.randomUUID());
+        db.update("update players set last_seen_at=now()-interval '5 minutes' where id=?",guestId);
+        var before = db.queryForObject("select last_seen_at from players where id=?",java.sql.Timestamp.class,guestId);
+        String pulse = "/api/rooms/"+code+"/presence";
+        assertThat(http.postForEntity(pulse,bearer(guest),Map.class).getStatusCode().value()).isEqualTo(200);
+        assertThat(db.queryForObject("select last_seen_at from players where id=?",java.sql.Timestamp.class,guestId))
+                .isEqualTo(before);
+        rooms.kickPlayer(code,guestId,hostId);
+        assertThat(http.postForEntity(pulse,bearer(guest),Map.class).getStatusCode().value()).isEqualTo(403);
+        assertThat(games.receiveAnswer(code,guestId,answer).reason()).isEqualTo("INVALID_SESSION");
+        clock.now = game.deadline()-1;
+        assertThat(games.receiveAnswer(code,hostId,answer).accepted()).isTrue();
+        clock.now++;
+        var late = new com.wordbingo.service.GameOrchestrator.Answer(game.id(),1,1,java.util.UUID.randomUUID());
+        assertThat(games.receiveAnswer(code,hostId,late).reason()).isEqualTo("ROUND_CLOSED");
+        assertThat(games.receiveAnswer(code,hostId,answer).accepted()).isTrue();
+        assertThat(db.queryForObject("select count(*) from player_responses where session_id=?",Integer.class,game.id()))
+                .isEqualTo(1);
     }
 
     @Test void sameRoundBingoGoesToFirstReceiptOnce() {

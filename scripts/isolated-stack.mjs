@@ -25,10 +25,21 @@ export async function withStack(run, load) {
     env.MAX_SOCKETS = String(load.rooms * load.players + 16)
     // All synthetic clients use one address. Keep the production IP limits unchanged.
     const override = join(dir,'load.json')
-    writeFileSync(override, JSON.stringify({services:{app:{environment:{
+    const population = load.rooms * load.players
+    const app = { environment:{
       APP_CREATESPERMINUTE:String(Math.max(30,load.rooms)),
-      APP_JOINSPERMINUTE:String(Math.max(180,load.rooms * load.players))
-    }}}}))
+      APP_JOINSPERMINUTE:String(Math.max(180,population)),
+      APP_RATEKEYS:String(Math.max(20000,population*5+100))
+    }}
+    if (load.direct) {
+      // More sockets and heap for the isolated high-density transport test only.
+      app.mem_limit = population > 10000 ? '3600m' : '2800m'
+      app.ulimits = { nofile: {soft:65536,hard:65536} }
+      app.environment.SERVER_TOMCAT_MAXCONNECTIONS = String(population+512)
+      const heap = population > 10000 ? 2560 : 1440
+      app.environment.JAVA_TOOL_OPTIONS = `-XX:ActiveProcessorCount=4 -Xmx${heap}m -XX:+UseG1GC -XX:MaxGCPauseMillis=50 -XX:+ExitOnOutOfMemoryError`
+    }
+    writeFileSync(override, JSON.stringify({services:{app}}))
     files.push('-f',override)
   }
   function compose(...args) {

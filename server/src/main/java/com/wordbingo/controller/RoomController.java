@@ -32,6 +32,7 @@ public class RoomController {
         return ResponseEntity.noContent().build();
     }
     private final GameOrchestrator gameOrchestrator;
+    private final com.wordbingo.service.StartQueue starts;
 
     @PostMapping
     public ResponseEntity<Map<String, Object>> createRoom(@Valid @RequestBody CreateRoomRequest req) {
@@ -74,8 +75,8 @@ public class RoomController {
         UUID requesterId = UUID.fromString(auth.getName());
         var room = roomService.markGameStarted(code.toUpperCase(java.util.Locale.ROOT), requesterId);
         try {
-            gameOrchestrator.initializeGame(room);
-        } catch (org.springframework.core.task.TaskRejectedException ex) {
+            starts.submit(() -> gameOrchestrator.initializeGame(room));
+        } catch (java.util.concurrent.RejectedExecutionException ex) {
             gameOrchestrator.fail(room);
             throw new org.springframework.web.server.ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "BUSY");
         }

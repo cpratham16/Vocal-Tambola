@@ -13,8 +13,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      - name: Verify concurrent games, receipts and rankings
-        run: node scripts/load-rooms.mjs 3 40 3000 --poll
+      - name: Check ten-room start bursts, receipts and rankings
+        run: |
+          ulimit -n 8192
+          node scripts/load-rooms.mjs 50 20 3000 --poll --batch=10
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 15

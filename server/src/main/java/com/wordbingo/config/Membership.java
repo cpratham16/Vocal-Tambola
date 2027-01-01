@@ -23,6 +23,12 @@ public class Membership {
     }
 
     public Member authenticate(String header) {
+        var member = verifyToken(header);
+        check(member);
+        return member;
+    }
+
+    Member verifyToken(String header) {
         if (header == null || !header.startsWith("Bearer ")) throw new ResponseStatusException(UNAUTHORIZED);
         Member member;
         try {
@@ -32,7 +38,7 @@ public class Membership {
         } catch (io.jsonwebtoken.JwtException | IllegalArgumentException | NullPointerException e) {
             throw new ResponseStatusException(UNAUTHORIZED);
         }
-        check(member);
+        if (member.expired()) throw new ResponseStatusException(UNAUTHORIZED);
         return member;
     }
 

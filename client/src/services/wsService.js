@@ -5,7 +5,7 @@ import { useGameStore as game } from '../store/useGameStore'
 
 let current
 
-export function connectRoom(token, code, refresh) {
+export function connectRoom(token, code, refresh, start) {
   let rosterTimer
   const client = new Client({
     webSocketFactory: () => new SockJS('/ws'),
@@ -25,7 +25,13 @@ export function connectRoom(token, code, refresh) {
       client.subscribe('/topic/game/' + code, frame => {
         if (current !== client) return
         try {
-          if (game.getState().applyPhase(JSON.parse(frame.body))) return
+          const event = JSON.parse(frame.body)
+          if (event.event === 'GAME_STARTING' && start(event)) return
+          if (event.event === 'GAME_END') {
+            refresh(false, event)
+            return
+          }
+          if (game.getState().applyPhase(event)) return
         } catch { /* Recover from an invalid event using the authenticated snapshot. */ }
         refresh()
       })

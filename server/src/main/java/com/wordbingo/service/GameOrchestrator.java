@@ -34,6 +34,12 @@ public class GameOrchestrator {
     public void recover() {
         control.acquire();
         tx.executeWithoutResult(t -> {
+            // Only lobbies need durable presence. Give interrupted players the
+            // normal reconnection window when their game returns to the lobby.
+            db.update("""
+                update players p set last_seen_at=now() from rooms r
+                where r.id=p.room_id and r.status in ('ACTIVE','PREPARING') and not p.is_kicked
+                """);
             db.update("update game_sessions set phase='ABORTED',ended_at=now() where ended_at is null");
             db.update("""
                 update rooms set status='LOBBY', attempt_id=null,started_at=null,failure='INTERRUPTED'
@@ -43,16 +49,18 @@ public class GameOrchestrator {
         control.markReady();
     }
 
-    @Async("preparationExecutor")
     public void initializeGame(Room room) {
         long start = System.nanoTime();
         try {
             if (!control.isReady()) return;
             var bank = banks.generateWordBank(room.getDifficulty(), room.getQuestionCount(), room.getQuestionType());
             var grid = GridPolicy.forCount(room.getQuestionCount()).build(bank, new Random());
-            if (!control.isReady() || !Boolean.TRUE.equals(tx.execute(t -> store.begin(room, grid, bank, clock.millis() + 5000)))) return;
+            long deadline = clock.millis() + 5000;
+            if (!control.isReady() || !Boolean.TRUE.equals(tx.execute(t -> store.begin(room, grid, bank, deadline)))) return;
             metrics.counter("game.started").increment();
-            notifyRoom(room.getCode(), "GAME_STARTING", room.getAttemptId(), 1);
+            var countdown = new Countdown("GAME_STARTING",room.getAttemptId(),1,"COUNTDOWN",0,
+                    deadline,clock.millis(),room.getTimePerQuestion(),room.getQuestionCount(),grid);
+            broker.convertAndSend("/topic/game/"+room.getCode(),countdown);
         } catch (RuntimeException e) {
             log.warn("Game preparation failed ({})", e.getClass().getSimpleName());
             fail(room);
@@ -74,13 +82,13 @@ public class GameOrchestrator {
         broker.convertAndSend("/topic/game/" + code, (Object) Map.of("event",event,"sessionId",id,"revision",version));
     }
 
-    @Scheduled(fixedDelay = 40)
+    @Scheduled(fixedDelay = 20)
     public void tick() {
         if (!control.isReady()) return;
         var due = db.queryForList("""
             select r.code from game_sessions g join rooms r on r.attempt_id=g.id
             where g.ended_at is null and g.deadline_ms<=?
-            order by g.deadline_ms limit 32
+            order by g.deadline_ms limit 64
             """, String.class, clock.millis());
         if (due.isEmpty()) return;
         // Wait for this bounded batch so a slow transition is never queued twice.
@@ -138,6 +146,11 @@ public class GameOrchestrator {
         });
     }
 
+    // The board is shared. Never put the bank, answers or private selections in this frame.
+    public record Countdown(String event, UUID sessionId, long revision, String phase, int currentRound,
+                            long deadline, long serverTime, int totalSec, int totalRounds,
+                            List<List<String>> grid) {}
+
     // Public progress contains only the current clue. Choices and results stay private.
     public record Phase(String event, UUID sessionId, long revision, int currentRound, long deadline,
                         long serverTime, Map<String,String> currentQuestion) {}
@@ -147,37 +160,11 @@ public class GameOrchestrator {
 
     public Receipt receiveAnswer(String code, UUID player, Answer command) {
         if (!control.isReady()) return new Receipt(command.commandId(),false,"NOT_READY");
-        Receipt receipt = tx.execute(t -> {
-            UUID id = command.commandId();
-            if (id == null || command.cellIndex() == null || command.sessionId() == null)
-                return new Receipt(id,false,"INVALID_SESSION");
-            int index = command.cellIndex();
-            var game = store.forAnswer(code,command.sessionId(),player,index).orElse(null);
-            if (game == null) return new Receipt(id,false,"INVALID_SESSION");
-            long now = clock.millis();
-            boolean open = game.accepting(command.round(),now);
-            if (open && game.word() != null) {
-                int inserted = db.update("""
-                    insert into player_responses(session_id,player_id,round_index,command_id,cell_index,
-                        selected_word,received_ms,answered_at,remaining_sec)
-                    values (?,?,?,?,?,?,?,to_timestamp(? / 1000.0),?) on conflict do nothing
-                    """,game.id(),player,game.round(),id,index,game.word(),now,now,(game.deadline()-now)/1000);
-                if (inserted == 1) return new Receipt(id,true,"ACCEPTED");
-            }
-            // Only retries, late or invalid commands need to read the original receipt.
-            var previous = db.queryForList("""
-                select round_index,cell_index from player_responses where session_id=? and player_id=? and command_id=?
-                """,game.id(),player,id);
-            if (!previous.isEmpty()) {
-                var row = previous.get(0);
-                boolean same = ((Number)row.get("round_index")).intValue() == command.round()
-                        && ((Number)row.get("cell_index")).intValue() == command.cellIndex();
-                return new Receipt(id,same,same ? "ACCEPTED" : "COMMAND_CONFLICT");
-            }
-            if (!open) return new Receipt(id,false,"ROUND_CLOSED");
-            return new Receipt(id,false,game.word() == null ? "INVALID_CELL" : "ALREADY_ANSWERED");
-        });
-        metrics.counter("game.answers","outcome",receipt.reason()).increment();
-        return receipt;
+        UUID id = command.commandId();
+        if (id == null || command.cellIndex() == null || command.sessionId() == null)
+            return new Receipt(id,false,"INVALID_SESSION");
+        String outcome = store.recordAnswer(code,player,command,clock.millis());
+        metrics.counter("game.answers","outcome",outcome).increment();
+        return new Receipt(id,"ACCEPTED".equals(outcome),outcome);
     }
 }

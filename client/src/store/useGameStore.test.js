@@ -56,3 +56,13 @@ it('keeps the matching private receipt even if an earlier snapshot arrives late'
   expect(game.getState().pending).toBeNull()
   expect(game.getState().state.myCell).toBe(0)
 })
+
+it('uses a complete countdown board once and reconciles malformed or late starts', () => {
+  const data = { event: 'GAME_STARTING', phase: 'COUNTDOWN', sessionId: 'match', revision: 1,
+    currentRound: 0, totalRounds: 10, totalSec: 10, deadline: 9000, serverTime: 4000,
+    grid: Array.from({ length: 4 }, () => Array(5).fill('word')) }
+  expect(game.getState().applyCountdown({ ...data, grid: [] })).toBe(false)
+  expect(game.getState().applyCountdown(data)).toBe(true)
+  expect(game.getState().state.grid).toEqual(data.grid)
+  expect(game.getState().applyCountdown(data)).toBe(false)
+})
