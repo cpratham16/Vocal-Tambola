@@ -171,11 +171,18 @@ public class GameOrchestrator {
     public record Receipt(UUID commandId, boolean accepted, String reason) {}
 
     public Receipt receiveAnswer(String code, UUID player, Answer command) {
+        return receiveAnswer(code,player,command,clock.millis());
+    }
+
+    Receipt receiveAnswer(String code, UUID player, Answer command, long received) {
         if (!control.isReady()) return new Receipt(command.commandId(),false,"NOT_READY");
         UUID id = command.commandId();
         if (id == null || command.cellIndex() == null || command.sessionId() == null)
             return new Receipt(id,false,"INVALID_SESSION");
-        String outcome = store.recordAnswer(code,player,command,clock.millis());
+        return receipt(id,store.recordAnswer(code,player,command,received));
+    }
+
+    Receipt receipt(UUID id, String outcome) {
         metrics.counter("game.answers","outcome",outcome).increment();
         return new Receipt(id,"ACCEPTED".equals(outcome),outcome);
     }

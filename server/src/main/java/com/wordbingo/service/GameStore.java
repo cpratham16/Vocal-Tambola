@@ -48,9 +48,7 @@ public class GameStore {
 
     // One statement per accepted answer. The shared locks exclude round closure and
     // moderation until commit. Unique constraints arbitrate simultaneous retries.
-    String recordAnswer(String code, UUID player, GameOrchestrator.Answer answer, long now) {
-        int index = answer.cellIndex();
-        String outcome = db.queryForObject("""
+    private static final String SLOT = """
             with slot as materialized (
                 select g.id,g.current_round,g.deadline_ms,
                     g.phase='ROUND_ACTIVE' and g.current_round=? and
@@ -63,20 +61,41 @@ public class GameStore {
                 where r.code=? and g.id=? and p.id=? and not p.is_kicked
                   and (r.status='ACTIVE' or (r.status='FINISHED' and r.expires_at>now()))
                 for share of g,p
-            ), saved as (
+            )
+            """;
+    private static final String INSERT = """
                 insert into player_responses(session_id,player_id,round_index,command_id,cell_index,
                     selected_word,received_ms,answered_at,remaining_sec)
                 select id,?,current_round,?,?,word,?,to_timestamp(? / 1000.0),(deadline_ms-?)/1000
                 from slot where open and word is not null
-                on conflict do nothing returning 1
+                on conflict do nothing
+                """;
+
+    record Submission(String code, UUID player, GameOrchestrator.Answer answer, long now) {
+        Object[] parameters() {
+            int index = answer.cellIndex();
+            return new Object[]{answer.round(),now,now,index,index,index,code,answer.sessionId(),player,
+                    player,answer.commandId(),index,now,now,now};
+        }
+    }
+
+    // JDBC pipelines the statements and commits the group before returning.
+    @org.springframework.transaction.annotation.Transactional
+    public int[] recordBatch(List<Submission> items) {
+        return db.batchUpdate(SLOT + INSERT,items.stream().map(Submission::parameters).toList());
+    }
+
+    String recordAnswer(String code, UUID player, GameOrchestrator.Answer answer, long now) {
+        int index = answer.cellIndex();
+        String outcome = db.queryForObject(SLOT + ", saved as (" + INSERT + """
+                returning 1
             )
             select case when exists(select from saved) then 'ACCEPTED'
                         when not exists(select from slot) then 'INVALID_SESSION'
                         when not (select open from slot) then 'ROUND_CLOSED'
                         when (select word from slot) is null then 'INVALID_CELL'
                         else 'ALREADY_ANSWERED' end
-            """,String.class,answer.round(),now,now,index,index,index,code,answer.sessionId(),player,
-                player,answer.commandId(),index,now,now,now);
+            """,String.class,new Submission(code,player,answer,now).parameters());
         if ("ACCEPTED".equals(outcome) || "INVALID_SESSION".equals(outcome)) return outcome;
         // Use a fresh snapshot after ON CONFLICT waits for a concurrent writer.
         var previous = db.query("""

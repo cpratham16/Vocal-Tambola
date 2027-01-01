@@ -11,7 +11,7 @@ services:
       - -c
       - shared_buffers=256MB
       - -c
-      - autovacuum_naptime=10s
+      - autovacuum_naptime=5s
       - -c
       - random_page_cost=1.1
       - -c
@@ -29,7 +29,8 @@ services:
     environment:
       DB_URL: jdbc:postgresql://db:5432/wordbingo?prepareThreshold=1
       SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: "20"
-      APP_INBOUNDWORKERS: "12"
+      APP_INBOUNDWORKERS: "8"
+      APP_BATCHANSWERS: "true"
       APP_RATEKEYS: "100100"
       SERVER_TOMCAT_MAXCONNECTIONS: "20512"
       JAVA_TOOL_OPTIONS: "-XX:ActiveProcessorCount=4 -Xmx2560m -XX:+UseG1GC -XX:MaxGCPauseMillis=50 -XX:+ExitOnOutOfMemoryError"

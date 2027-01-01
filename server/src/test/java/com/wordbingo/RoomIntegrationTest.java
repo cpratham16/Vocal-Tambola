@@ -16,7 +16,7 @@ import java.util.concurrent.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest(properties="app.retention-hours=24", webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(properties={"app.retention-hours=24","app.batch-answers=true"}, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @EnabledIfEnvironmentVariable(named = "RUN_DB_TESTS", matches = "true")
 class RoomIntegrationTest {
     private final org.springframework.web.client.RestTemplate http = new org.springframework.web.client.RestTemplate();
@@ -28,6 +28,7 @@ class RoomIntegrationTest {
     }
     @Autowired com.wordbingo.service.GameOrchestrator games;
     @Autowired com.wordbingo.service.GameStore store;
+    @Autowired com.wordbingo.service.AnswerWriter writer;
     @Autowired com.wordbingo.service.RoomService rooms;
     @Autowired org.springframework.transaction.support.TransactionTemplate transactions;
     @Autowired MutableClock clock;
@@ -209,7 +210,14 @@ class RoomIntegrationTest {
         assertThat(http.postForEntity(pulse,bearer(guest),Map.class).getStatusCode().value()).isEqualTo(403);
         assertThat(games.receiveAnswer(code,guestId,answer).reason()).isEqualTo("INVALID_SESSION");
         clock.now = game.deadline()-1;
-        assertThat(games.receiveAnswer(code,hostId,answer).accepted()).isTrue();
+        var valid = writer.submit(code,hostId,answer);
+        var duplicate = writer.submit(code,hostId,answer);
+        var removed = writer.submit(code,guestId,answer);
+        assertThat(valid.orTimeout(3,TimeUnit.SECONDS).join().accepted()).isTrue();
+        assertThat(duplicate.orTimeout(3,TimeUnit.SECONDS).join().accepted()).isTrue();
+        assertThat(removed.orTimeout(3,TimeUnit.SECONDS).join().reason()).isEqualTo("INVALID_SESSION");
+        assertThat(db.queryForObject("select received_ms from player_responses where command_id=?",
+                Long.class,answer.commandId())).isEqualTo(clock.now);
         clock.now++;
         var late = new com.wordbingo.service.GameOrchestrator.Answer(game.id(),1,1,java.util.UUID.randomUUID());
         assertThat(games.receiveAnswer(code,hostId,late).reason()).isEqualTo("ROUND_CLOSED");

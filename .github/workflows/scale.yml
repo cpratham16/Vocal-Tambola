@@ -27,7 +27,7 @@ jobs:
           nproc
           free -m
           df -h /
-      - name: Check ten rounds across 500 overlapping rooms of 40
+      - name: Verify grouped commits across 500 overlapping rooms of 40
         shell: bash
         run: node scripts/load-direct.mjs 500 40 | tee "$RUNNER_TEMP/scale.log"
       - name: Check p99 against the 200 ms target
