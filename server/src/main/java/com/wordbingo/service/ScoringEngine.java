@@ -24,8 +24,11 @@ public class ScoringEngine {
         db.update("""
             insert into player_responses(session_id,player_id,round_index)
             select s.session_id,s.player_id,? from player_scores s join players p on p.id=s.player_id
-            where s.session_id=? and not p.is_kicked on conflict do nothing
-            """, round,id);
+            where s.session_id=? and not p.is_kicked
+              and not exists (select from player_responses a where a.session_id=s.session_id
+                              and a.player_id=s.player_id and a.round_index=?)
+            on conflict do nothing
+            """, round,id,round);
         var entries = db.query("""
             select s.player_id,s.current_streak,a.selected_word,a.received_ms,a.cell_index
             from player_scores s join players p on p.id=s.player_id

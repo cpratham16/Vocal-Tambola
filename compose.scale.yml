@@ -1,0 +1,35 @@
+# Optional single-host tuning for a measured SSD-backed installation.
+# Combine with compose.production.yml. Admission and IP quotas stay unchanged.
+services:
+  db:
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track_planning=on
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - autovacuum_naptime=5s
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - jit=off
+      - -c
+      - plan_cache_mode=force_generic_plan
+      - -c
+      - max_parallel_workers_per_gather=0
+  app:
+    mem_limit: 3600m
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/wordbingo?prepareThreshold=1
+      SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE: "36"
+      APP_INBOUNDWORKERS: "24"
+      APP_RATEKEYS: "100100"
+      SERVER_TOMCAT_MAXCONNECTIONS: "20512"
+      JAVA_TOOL_OPTIONS: "-XX:ActiveProcessorCount=4 -Xmx2560m -XX:+UseG1GC -XX:MaxGCPauseMillis=50 -XX:+ExitOnOutOfMemoryError"

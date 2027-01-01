@@ -17,6 +17,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private final SocketRegistry sockets;
     @Value("${app.origins:http://localhost:5173,http://127.0.0.1:5173}")
     private String[] origins;
+    @Value("${app.inbound-workers:0}")
+    private int inboundWorkers;
 
     @org.springframework.context.annotation.Bean
     static org.springframework.beans.factory.config.BeanPostProcessor exactSubscriptions() {
@@ -39,6 +41,10 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         registry.addEndpoint("/ws").setAllowedOrigins(origins).withSockJS();
     }
     @Override public void configureClientInboundChannel(ChannelRegistration registration) {
+        // A command waits for a durable commit before its receipt. The optional
+        // scale profile reserves extra JDBC connections for HTTP and transitions.
+        if (inboundWorkers > 0) registration.taskExecutor()
+                .corePoolSize(inboundWorkers).maxPoolSize(inboundWorkers);
         registration.interceptors(access);
     }
     @Override public void configureClientOutboundChannel(ChannelRegistration registration) {
