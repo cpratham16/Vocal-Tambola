@@ -23,7 +23,7 @@ try {
       // Print only aggregate counters and fixed labels, never SQL or parameters.
       console.log(sql(`
         select 'query', case
-          when query ilike '%with slot as%' then 'answer'
+          when query ilike '%with slot as%' or query ilike '%with submitted as%' then 'answer'
           when query ilike '%with member as%' then 'presence'
           when query ilike '%insert into player_responses%' then 'misses'
           when query ilike '%update player_scores%' then 'scores'

@@ -240,7 +240,7 @@ func (m member) play(r *room, i int, ready, completed *sync.WaitGroup) {
 			check(e.CommandID == pending, "receipt command mismatch")
 			if !e.Accepted {
 				switch e.Reason {
-				case "ROUND_CLOSED", "NOT_READY", "INVALID_CELL", "ALREADY_ANSWERED", "INVALID_SESSION", "COMMAND_CONFLICT":
+				case "BUSY", "ROUND_CLOSED", "NOT_READY", "INVALID_CELL", "ALREADY_ANSWERED", "INVALID_SESSION", "COMMAND_CONFLICT":
 				default:
 					e.Reason = "other"
 				}

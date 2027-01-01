@@ -19,7 +19,7 @@ import java.util.concurrent.*;
 public class AnswerWriter {
     private record Pending(Submission item, CompletableFuture<Receipt> result) {}
     private final BlockingQueue<Pending> pending = new ArrayBlockingQueue<>(2048);
-    private final ScheduledExecutorService writers = Executors.newScheduledThreadPool(3);
+    private final ScheduledExecutorService writers = Executors.newScheduledThreadPool(5);
     private final GameOrchestrator games;
     private final GameStore store;
     private final GameControl control;
@@ -31,8 +31,8 @@ public class AnswerWriter {
     @PostConstruct
     void start() {
         if (!enabled) return;
-        for (int i=0; i<3; i++)
-            writers.scheduleWithFixedDelay(this::flush,i*3L,9,TimeUnit.MILLISECONDS);
+        for (int i=0; i<5; i++)
+            writers.scheduleWithFixedDelay(this::flush,i*3L,15,TimeUnit.MILLISECONDS);
     }
 
     public CompletableFuture<Receipt> submit(String code, UUID player, Answer answer) {

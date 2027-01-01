@@ -79,10 +79,53 @@ public class GameStore {
         }
     }
 
-    // JDBC pipelines the statements and commits the group before returning.
+    private record Input(int position, String room, UUID player, UUID session, int turn,
+                         UUID command, int cell, long received) {}
+
+    // One PostgreSQL statement and one durable commit per group. The lateral
+    // query locks only the relevant game and player for each incoming command.
     @org.springframework.transaction.annotation.Transactional
     public int[] recordBatch(List<Submission> items) {
-        return db.batchUpdate(SLOT + INSERT,items.stream().map(Submission::parameters).toList());
+        var rows = new ArrayList<Input>(items.size());
+        for (var item : items) {
+            var a = item.answer();
+            rows.add(new Input(rows.size(),item.code(),item.player(),a.sessionId(),
+                    a.round(),a.commandId(),a.cellIndex(),item.now()));
+        }
+        int[] saved = new int[rows.size()];
+        db.query("""
+            with submitted as materialized (
+                select * from jsonb_to_recordset(?::jsonb)
+                as a(position int,room text,player uuid,session uuid,turn int,
+                     command uuid,cell int,received bigint)
+            ), eligible as materialized (
+                select a.*,slot.word,slot.deadline_ms
+                from submitted a cross join lateral (
+                    select g.deadline_ms, g.grid -> (a.cell/g.grid_cols) ->> (a.cell%g.grid_cols) as word
+                    from game_sessions g join rooms r on r.attempt_id=g.id
+                    join players p on p.room_id=r.id and p.id=a.player
+                    join player_scores s on s.session_id=g.id and s.player_id=p.id
+                    where g.id=a.session and r.code=a.room::char(6) and length(a.room)=6
+                      and not p.is_kicked and r.status='ACTIVE' and g.phase='ROUND_ACTIVE'
+                      and g.current_round=a.turn and a.cell between 0 and g.grid_rows*g.grid_cols-1
+                      and a.received >= g.deadline_ms-r.time_per_question*1000
+                      and a.received < g.deadline_ms
+                    for share of g,p
+                ) slot
+            ), inserted as (
+                insert into player_responses(session_id,player_id,round_index,command_id,cell_index,
+                    selected_word,received_ms,answered_at,remaining_sec)
+                select session,player,turn,command,cell,word,received,to_timestamp(received/1000.0),
+                       (deadline_ms-received)/1000
+                from eligible where word is not null order by position
+                on conflict do nothing
+                returning session_id,player_id,round_index,command_id,cell_index
+            )
+            select e.position from inserted i join eligible e
+              on e.session=i.session_id and e.player=i.player_id and e.command=i.command_id
+              and e.turn=i.round_index and e.cell=i.cell_index
+            """, rs -> { saved[rs.getInt(1)] = 1; }, encode(rows));
+        return saved;
     }
 
     String recordAnswer(String code, UUID player, GameOrchestrator.Answer answer, long now) {
