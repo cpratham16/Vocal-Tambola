@@ -19,7 +19,7 @@ The checklist below is the original acceptance plan. This table records the impl
 
 ### Multi-room follow-up
 
-See the [load report](load-testing.md) for reproducible tests, concurrency limits and latency distributions. The 1 GiB release completed a local 50-room run with 1,000 synthetic players and 10,000 verified answers. Round-signal p95 was 138 ms and p99 was 446 ms. Five rooms started per batch. Larger rollouts remain gated on tail latency and capacity. The round protocol now publishes the active clue and deadline. Clients check the revision through a compact presence response and repair gaps with an authenticated snapshot. Round closure runs in bounded parallel batches. Admission remains configurable.
+The [load report](load-testing.md) records the R7 results on 5f73770. A dedicated game start queue resolved the reproduced HTTP 503 BUSY burst. Through Caddy, 50 rooms of 20 started in batches of ten with 10,000 verified answers. The private backend completed 500 overlapping rooms of 40 with 400,000 phase events and 200,000 verified receipts. Backend p99s were 26 ms for round signals, 8 ms for usable clues and 35 ms for receipts. All six measured operations in both runs stayed under 200 ms. Earlier shared-runner trials missed that target. The 20,000-player test used higher resource limits and bypassed TLS. The production cap remains conservative until the intended host passes repeated HTTPS, soak and reconnect tests.
 
 ### Earlier single-room measurement
 

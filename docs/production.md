@@ -29,6 +29,22 @@ Re-export those nonsecret settings in each operator shell. Keep the Compose proj
 
 Both images are tagged locally with `RELEASE_ID`. Retain the previous pair and its checkout for rollback. Pin any external image mirror to your reviewed base images for repeatable rebuilds. PostgreSQL, Spring and metrics publish no host ports. HTTPS and WSS share the same origin. Do not attach untrusted containers to these networks. Only use `HTTP_BIND` and `HTTPS_BIND` for controlled testing or an equivalent port mapping.
 
+## Optional high-density configuration
+
+[compose.scale.yml](../compose.scale.yml) is an override for a single SSD-backed host. It keeps the production domain, HTTPS routing, database volume, retention, IP quotas and room admission defaults. Review the [benchmark and its limits](load-testing.md) first. The scale run exercises Spring directly. Allow extra memory and file descriptors for the TLS proxy, monitoring, backups and reconnect bursts. Confirm available disk space for Docker, database growth and WAL.
+
+Use both files in all Compose commands for this configuration. For example, validate before deploying with the normal backup and drain procedure below.
+
+```sh
+docker compose -f compose.production.yml -f compose.scale.yml config -q
+```
+
+The override changes PostgreSQL startup settings and enables grouped answer commits on the application. The default deployment writes commands individually. Enabling or removing it recreates the database container, so schedule maintenance. Reverting to the base file during a drained maintenance window restores the original resource settings without removing the volume.
+
+- Spring gets 3,600 MiB with a 2,560 MiB heap, eight inbound workers, five grouped answer writers and a pool of 20 JDBC connections. One connection stays dedicated to the ownership lock. The transport ceiling is 20,512 Tomcat connections and 65,536 descriptors. Set room and socket admission independently and keep space for HTTP and reconnects.
+- PostgreSQL gets 256 MiB shared buffers, a five-second autovacuum wake-up interval and a lower random page cost. It uses generic prepared plans without JIT or parallel gathers. Check database waits and review plans against a restored, representative database. These settings can affect other query shapes. The profile preloads pg_stat_statements. The benchmark creates the extension only in its disposable database and prints aggregate counters.
+- Leave the default admission settings in place until a staged test through Caddy passes the latency and correctness gates. The synthetic clients' increased per-IP quotas belong only in the isolated test.
+
 ## Admission, retention and health
 
 - Reserve 1 GiB for Spring in addition to the database, proxy and host. The application uses a 352 MiB Java heap. The initial limit is **one open classroom**, with up to 40 players and 64 transport connections. This leaves room for reconnects. Set `MAX_ROOMS` and `MAX_SOCKETS` before recreating the app only after measuring the intended host. A full room returns 409. Server capacity and draining return 503. Shared IP limits also apply.
@@ -62,4 +78,4 @@ docker compose -f compose.production.yml exec -T db psql -U bootstrap -d restore
 
 ## Rollout gates
 
-Run the classroom rehearsal and the [multi-room tests](load-testing.md) repeatedly on the intended host. Record phase delivery and acknowledgement percentiles separately, including host clock skew and resource use. Real browsers also fetch state after a notification. Check mobile and assistive technology behavior, provider costs if enabled, monitoring and actual certificate renewal. Stop expansion if latency exceeds the agreed target, results differ or access controls fail. A local load run cannot establish sustained capacity, uptime or high availability on the deployment host.
+Run the classroom rehearsal and the [multi-room tests](load-testing.md) repeatedly on the intended host. Record phase delivery and acknowledgement percentiles separately, including host clock skew and resource use. Browsers also fetch state on revision gaps or reconnects. Watch `game.start.queued`, `game.start.busy`, `game.start.wait` and `game.start.rejected` alongside scheduler lag. A sustained queue or a `BUSY` response calls for checking provider latency and available resources before admitting more rooms. The high-density benchmark bypasses TLS and has separate memory limits. Check mobile and assistive technology behavior, provider costs if enabled, monitoring and actual certificate renewal. Stop expansion if latency exceeds the agreed target, results differ or access controls fail. A local load run cannot establish sustained capacity, uptime or high availability on the deployment host.
