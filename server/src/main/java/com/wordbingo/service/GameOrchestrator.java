@@ -82,7 +82,9 @@ public class GameOrchestrator {
         broker.convertAndSend("/topic/game/" + code, (Object) Map.of("event",event,"sessionId",id,"revision",version));
     }
 
-    @Scheduled(fixedDelay = 20)
+    private final Set<String> advancing = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    @Scheduled(fixedDelay = 15)
     public void tick() {
         if (!control.isReady()) return;
         var due = db.queryForList("""
@@ -90,17 +92,27 @@ public class GameOrchestrator {
             where g.ended_at is null and g.deadline_ms<=?
             order by g.deadline_ms limit 64
             """, String.class, clock.millis());
-        if (due.isEmpty()) return;
-        // Wait for this bounded batch so a slow transition is never queued twice.
-        var jobs = due.stream().map(code -> java.util.concurrent.CompletableFuture.runAsync(() -> {
-            if (!control.isReady()) return;
-            try { advance(code); }
-            catch (RuntimeException ex) {
-                metrics.counter("game.transition.failures").increment();
-                log.error("Round transition failed ({})",ex.getClass().getSimpleName());
+        // A slow close must not delay other rooms. Bound outstanding work and
+        // keep each code reserved until its transaction and publication finish.
+        for (String code : due) {
+            if (advancing.size() >= 64) break;
+            if (!advancing.add(code)) continue;
+            try {
+                roundWorkers.execute(() -> {
+                    try {
+                        if (control.isReady()) advance(code);
+                    } catch (RuntimeException ex) {
+                        metrics.counter("game.transition.failures").increment();
+                        log.error("Round transition failed ({})",ex.getClass().getSimpleName());
+                    } finally {
+                        advancing.remove(code);
+                    }
+                });
+            } catch (java.util.concurrent.RejectedExecutionException ex) {
+                advancing.remove(code);
+                throw ex;
             }
-        }, roundWorkers)).toArray(java.util.concurrent.CompletableFuture<?>[]::new);
-        java.util.concurrent.CompletableFuture.allOf(jobs).join();
+        }
     }
 
     @Scheduled(fixedDelay = 10000)

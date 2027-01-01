@@ -62,7 +62,7 @@ public class GameStore {
                 join players p on p.id=s.player_id and p.room_id=r.id
                 where r.code=? and g.id=? and p.id=? and not p.is_kicked
                   and (r.status='ACTIVE' or (r.status='FINISHED' and r.expires_at>now()))
-                for share of r,g,p
+                for share of g,p
             ), saved as (
                 insert into player_responses(session_id,player_id,round_index,command_id,cell_index,
                     selected_word,received_ms,answered_at,remaining_sec)
