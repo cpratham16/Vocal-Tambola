@@ -187,7 +187,7 @@ func (m member) heartbeat(done <-chan struct{}, i int) {
 		}
 	}
 }
-func (m member) review(id string, picks [rounds]int) {
+func (m member) review(id string, picks [rounds]int, index int) {
 	var result struct {
 		SessionID string
 		Grid      [][]string
@@ -236,6 +236,29 @@ func (m member) review(id string, picks [rounds]int) {
 		found = true
 	}
 	check(found, "missing score")
+	if secure && index%seats == 0 {
+		// The first seat is the host. Rebuild every learner's deterministic
+		// selection independently from the board and verify the class totals.
+		var report struct {
+			SessionID  string
+			Suppressed bool
+			Learners   int
+			Rounds     []struct{ Round, Correct, Skipped int }
+		}
+		start := time.Now()
+		call("game/"+m.RoomCode+"/insights", "", m.Token, 200, &report)
+		record("insights", time.Since(start).Milliseconds())
+		check(report.SessionID == id && !report.Suppressed && report.Learners == seats-1 && len(report.Rounds) == rounds, "incomplete class report")
+		for i, row := range report.Rounds {
+			right := 0
+			for seat := 1; seat < seats; seat++ {
+				if cells[((i+1)*7+index+seat)%20] == result.Questions[i].Answer {
+					right++
+				}
+			}
+			check(row.Round == i+1 && row.Correct == right && row.Skipped == 0, "class totals mismatch")
+		}
+	}
 	finished.Add(1)
 }
 func uuid() string {
@@ -346,7 +369,7 @@ func (m member) play(r *room, i int, ready, completed *sync.WaitGroup) {
 		if e.Event == "GAME_END" {
 			r.ended.Do(func() { closed.Add(1) })
 			check(picked == rounds && pending == "", "missing final receipt")
-			m.review(session, picks)
+			m.review(session, picks, i)
 			return
 		}
 		if e.Event == "ROUND_ACTIVE" {
@@ -442,12 +465,16 @@ func main() {
 	expected := int64(rooms * seats * rounds)
 	check(peak.Load() == int64(rooms) && receipts.Load() == expected && events.Load() == expected*2 && finished.Load() == int64(rooms*seats), "incomplete or non-overlapping games")
 	if secure {
-		check(verifiedWS.Load() == int64(rooms*seats) && verifiedHTTP.Load() == int64(rooms*(2*seats+1))+presence.Load(), "missing TLS verifications")
-		fmt.Printf("Verified HTTPS requests=%d WSS sockets=%d\n", verifiedHTTP.Load(), verifiedWS.Load())
+		check(verifiedWS.Load() == int64(rooms*seats) && verifiedHTTP.Load() == int64(rooms*(2*seats+2))+presence.Load(), "missing TLS verifications")
+		fmt.Printf("Verified HTTPS requests=%d WSS sockets=%d reports=%d\n", verifiedHTTP.Load(), verifiedWS.Load(), rooms)
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	for _, key := range []string{"start", "scheduler", "signal", "clue", "receipt", "results", "create", "join", "handshake", "presence"} {
+	operations := []string{"start", "scheduler", "signal", "clue", "receipt", "results", "create", "join", "handshake", "presence"}
+	if secure {
+		operations = append(operations, "insights")
+	}
+	for _, key := range operations {
 		a := samples[key]
 		sort.Slice(a, func(i, j int) bool { return a[i] < a[j] })
 		q := func(p int) int64 { return a[(len(a)*p+99)/100-1] }

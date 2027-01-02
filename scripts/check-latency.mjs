@@ -3,9 +3,11 @@
 import { appendFileSync, readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 
-const [file, strict] = process.argv.slice(2)
-assert.ok(file && (!strict || strict === '--all-samples'),
-  'Usage: node scripts/check-latency.mjs <log> [--all-samples]')
+const [file, ...options] = process.argv.slice(2)
+const strict = options.includes('--all-samples')
+const requireReports = options.includes('--classrooms')
+assert.ok(file && options.every(option => ['--classrooms','--all-samples'].includes(option)),
+  'Usage: node scripts/check-latency.mjs <log> [--all-samples] [--classrooms]')
 const log = readFileSync(file,'utf8')
 const reports = [...log.matchAll(/^Report (.+)$/gm)]
 const direct = [...log.matchAll(/^(?:Direct Spring HTTP and WebSocket|Caddy HTTPS and WSS) run (\d+) rooms x (\d+) players\s*$/gm)]
@@ -23,13 +25,18 @@ if (reports.length) {
 } else {
   clients = Number(direct[0][1]) * Number(direct[0][2])
   if (direct[0][0].startsWith('Caddy')) {
-    const proof = log.match(/^Verified HTTPS requests=(\d+) WSS sockets=(\d+)\s*$/m)
+    const proof = log.match(/^Verified HTTPS requests=(\d+) WSS sockets=(\d+)(?: reports=(\d+))?\s*$/m)
     const rooms = Number(direct[0][1])
     const last = [...log.matchAll(/^clients=(\d+) starts=(\d+) peakRooms=(\d+) events=(\d+) receipts=(\d+) presence=(\d+) reviews=(\d+)\s*$/gm)].at(-1)
     assert.ok(last && +last[1] === clients && +last[2] === rooms && +last[3] === rooms &&
       +last[4] === clients*20 && +last[5] === clients*10 && +last[7] === clients, 'Incomplete game counters')
     const presence = +last[6]
-    assert.ok(proof && Number(proof[1]) === 2*clients + rooms + presence &&
+    const dashboards = Number(proof?.[3] ?? 0)
+    if (proof?.[3] !== undefined) {
+      assert.equal(dashboards,rooms,'Expected one report per host')
+      phases.insights = rooms
+    }
+    assert.ok(proof && Number(proof[1]) === 2*clients + rooms + presence + dashboards &&
       Number(proof[2]) === clients, 'Missing verified TLS clients')
     Object.assign(phases, {create:rooms, join:clients-rooms, handshake:clients, presence})
   }
@@ -41,6 +48,7 @@ if (reports.length) {
     ms[key] = {n:+n,p50:+p50,p95:+p95,p99:+p99,max:+max}
   }
 }
+if (requireReports) assert.ok(phases.insights > 0,'Missing HTTPS classroom reports')
 const metric = strict ? 'max' : 'p99'
 for (const key of ['start','scheduler','signal','clue','receipt','results']) {
   phases[key] = clients * (key === 'start' || key === 'results' ? 1 : 10)

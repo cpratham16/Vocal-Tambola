@@ -50,6 +50,8 @@ The override changes PostgreSQL startup settings and enables grouped answer comm
 
 Flyway V6 reserves page space for player updates and removes three non-unique indexes. PostgreSQL still enforces the room code and response uniqueness constraints. Lobby cleanup uses the room ID index. Plan a drained maintenance window for the table locks. Check plans and backup restoration on a copy first. The fill factor applies as pages are written. Keep the migration in the release history if reverting application settings.
 
+Flyway V7 adds the nullable `rooms.custom_bank` text column. Existing rooms continue with the standard bank. Roll out the server and client together. An older server cannot honor a custom list. Drain open custom lessons before reverting and protect backups containing the new column. The [classroom guide](classroom.md) describes import limits and local voices.
+
 ## Admission, retention and health
 
 - Reserve 1 GiB for Spring in addition to the database, proxy and host. The application uses a 352 MiB Java heap. The initial limit is **one open classroom**, with up to 40 players and 64 transport connections. This leaves room for reconnects. Set `MAX_ROOMS` and `MAX_SOCKETS` before recreating the app only after measuring the intended host. A full room returns 409. Server capacity and draining return 503. Shared IP limits also apply.

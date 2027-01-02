@@ -12,17 +12,20 @@ With one application owner, active presence reads may use a committed set of pla
 
 | Request | Result |
 |---|---|
-| POST /api/rooms | 201. Send hostDisplayName, difficulty, maxPlayers, questionCount, timePerQuestion and questionType. |
+| POST /api/rooms | 201. Send hostDisplayName, difficulty, maxPlayers, questionCount, timePerQuestion and questionType. Optional vocabulary is a [lesson](classroom.md) of up to 24,000 characters. Invalid content returns 400. |
 | POST /api/rooms/{code}/join | 200. Send displayName. Names have 2–20 trimmed characters. |
-| GET /api/rooms/{code} | Settings, LOBBY/PREPARING/ACTIVE/FINISHED status, members with isHost, sessionId and optional failure. |
+| GET /api/rooms/{code} | Settings, customVocabulary flag, LOBBY/PREPARING/ACTIVE/FINISHED status, members with isHost, sessionId and optional failure. |
 | POST /api/rooms/{code}/start | Host only, minimum two members. 202 with attemptId. Preparation failure returns the room to the lobby. |
 | POST /api/rooms/{code}/presence | Check membership and update last seen in the lobby. Returns status, sessionId, revision, playerCount and an optional replacement token. In an active match the client compares these values with its local state before requesting a full snapshot. |
 | POST /api/rooms/{code}/leave | Leave the lobby. Transfer the host role to the oldest present member. |
 | DELETE /api/rooms/{code}/players/{id} | Host removes another member from this lobby or match. |
 | GET /api/game/{code}/state | Session, phase, revision, serverTime and deadline in epoch ms, currentRound, totalRounds, totalSec, grid, currentQuestion and optional private myCell. |
 | GET /api/game/{code}/results | After completion only. Returns scores, grid, questions with definitions and examples, and the caller's attempts. |
+| GET /api/game/{code}/insights | Current host, finished games only. Returns sessionId and suppressed. With at least three ranked non-host learners, includes learners and rounds containing round, correct and skipped. Wrong picks equal learners minus correct minus skipped. |
 | GET /health | Database and ownership readiness. Returns ready or draining, or an error when unavailable. |
 | GET /live | Process liveness independent of database and ownership. |
+
+The public invite route `/?join=CODE` pre-fills a name-free join form. Normal join limits, authorization and room expiry still apply. The validated custom bank is internal to the room. Only a boolean flag is included in the lobby DTO. The host report checks current ownership in PostgreSQL. Guests receive 403 and the host receives 409 before completion. Practice, level suggestions and speech operate on the device.
 
 ## Messaging
 

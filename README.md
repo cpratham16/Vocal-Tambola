@@ -4,6 +4,8 @@ Multiplayer synonym and antonym Bingo. This repository is called Vocal-Tambola. 
 
 **Current implementation** — One Spring instance handles rooms, timed turns, Bingo, rankings and personal vocabulary reviews. PostgreSQL stores accepted answers and results. The built-in word bank supports all 45 mode combinations without Redis or a model key. See the [runtime contract](docs/runtime.md) and [operations guide](docs/operations.md).
 
+**Classroom features** — [Prepare a lesson](docs/classroom.md) with custom vocabulary, QR invites, read-aloud clues, a host dashboard, private practice and adaptive difficulty. Start with the [10-word synonym list](client/public/synonyms.tsv).
+
 **Single-host release** — Follow [production setup](docs/production.md) for Docker Compose, HTTPS on your domain, off-repository credentials, private metrics, backup and rollback. The production profile purges records 24 hours after expiry. Run `node scripts/rehearse-release.mjs` with Docker and Node 26 to verify a disposable installation locally.
 
 For the local HTTP option, set the two environment variables below and run `docker compose -f compose.stack.yml -p wordbingo-local up --build --wait`. Open http://localhost:8181.
@@ -38,6 +40,6 @@ For local AI generation, provide the same random `BANK_TOKEN` to Spring and the 
 - High-density test — the [Backend scale workflow](.github/workflows/scale.yml) runs `node scripts/load-direct.mjs 500 40` and checks p99 latency. This private backend benchmark uses a larger [optional configuration](docs/production.md#optional-high-density-configuration) and bypasses TLS.
 - Publication — `node scripts/check-index.mjs` inspects staged paths and compares sensitive local configuration values without printing them. Also scan the commit range with Gitleaks before pushing.
 
-For end-to-end HTTPS and WSS testing on disposable infrastructure, run the [HTTPS scale workflow](.github/workflows/https-scale.yml). The [system test and acceptance guide](docs/system-testing.md) covers real browser journeys, supervised UAT and suggested features.
+For end-to-end HTTPS and WSS testing on disposable infrastructure, run the [HTTPS scale workflow](.github/workflows/https-scale.yml). The [system test and acceptance guide](docs/system-testing.md) covers real browser journeys, supervised UAT and the custom classroom test.
 
 The March planning documents describe the original goals. See [recovery plan](docs/recovery_plan.md) for proposed changes.

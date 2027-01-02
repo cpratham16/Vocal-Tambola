@@ -14,12 +14,17 @@ Use Node 26, Docker Compose and the checked-out release. Leave localhost ports 1
 (cd client && npm ci && npx playwright install --with-deps chromium)
 node scripts/rehearse-release.mjs
 node scripts/browser-release.mjs
+node scripts/load-rooms.mjs 10 40 3000 --lessons --poll
 node --test scripts/latency.test.mjs
 ```
 
 Use [Verify](../.github/workflows/verify.yml) for the complete Java, JavaScript, adapter, security scan, 1,000-player, release and browser checks. The browser suite takes about five minutes once services are ready. The [HTTPS scale workflow](../.github/workflows/https-scale.yml) runs the larger trials. Each one creates a new database, application, proxy, test CA and driver. Keep the latency samples for each trial separate.
 
 ## Automated release evidence
+
+The [classroom release rehearsal](https://github.com/cpratham16/Vocal-Tambola/actions/runs/53341297754/job/165194237124) exercised V7 with a validated teacher lesson, rejected malformed input, checked report access and pre-game privacy, interrupted an active game, restored the stored bank from backup and removed the expired lesson and its session. The [custom classroom job](https://github.com/cpratham16/Vocal-Tambola/actions/runs/53341297754/job/165194237043) verified all 4,000 answers and ten aggregate dashboards with no discrepancies. Its latency measurements are recorded in the [load report](load-testing.md#classroom-feature-checks).
+
+### Earlier release
 
 On 3c51741 the [verification job](https://github.com/cpratham16/Vocal-Tambola/actions/runs/53265374709/job/164953520770) passed 27 Java tests including 16 database integration cases, 10 client tests, four word-bank adapter tests, three benchmark checker tests and four Chromium journeys against the HTTPS release. This includes retrying after a full room frees a seat, confirming host handover and checking the error screen with axe. The first run of this new check failed because the accessibility tool required an explicit browser context. The fixed test retained the accessibility assertion and passed on both 88ff574 and 3c51741. The workflow also passed lint, frontend build, package audit thresholds, tracked-file inspection and history scanning.
 
@@ -58,26 +63,34 @@ Measured log volume fell by 64.7% in this test. The figures use PostgreSQL updat
 | Recovery and learning | Reload a saved pick, disconnect and reconnect, remove a visitor, finish, compare each review, play again. | The saved choice returns, offline controls disable, private picks stay distinct, and a new game starts clean. |
 | Accessibility | Keyboard navigation, form descriptions, 320 and 375 pixel views, landscape, simulated 200% zoom, clipboard fallback and axe. | No critical or serious automated violations on checked screens. No page-wide horizontal overflow. Manual assistive-technology testing remains necessary. |
 
+## Classroom acceptance
+
+The [classroom guide](classroom.md) explains the six features. The new controls use the same application and identity boundaries as the main game.
+
+| Area | Automated acceptance |
+|---|---|
+| QR invite | Render the actual SVG to a canvas, decode it with an independent QR library, check that its payload is exactly the origin and join code, then open it in a separate browser context. Verify an invalid code never grants membership and a closed room rejects the invite. |
+| Dashboard | Test no authorization, wrong classroom, non-host, active game, small group, removal, expiry and a finished class with correct, incorrect and skipped picks. Verify values against all learner selections. |
+| Custom lessons | Check all 45 combinations of size, difficulty and mode. Exercise invalid rows, mixed order, host transfer, file import, restart, database restore and deletion. Check for answer leakage before review. |
+| Speech | Simulate a local English voice in one Chromium page and no speech service in another. Check opt-in, the exact spoken clue, replay, the next round, disable and review pronunciation. No actual acoustic measurement is implied. |
+| Private practice | Shuffle only missed and skipped words, retain a challenge for perfect scores, score a full deck independently and verify the original leaderboard. |
+| Adaptive difficulty | Verify initial bands, two consecutive correct answers, demotion, minimum and maximum, fixed mode, individual and aggregate next-game setup and manual overrides. |
+
+The `lessons` workflow job uses ten full classrooms, each with a different rotation of the same vocabulary. It compares each live clue and each post-game answer, definition and example against the source lesson. It independently computes the expected report from the selected board cells and excludes the host. It then verifies the report for every room and checks that a learner and another host cannot read it. This protocol test runs separately from the standard latency gate.
+
 ## Human UAT checklist
 
 **Status — awaiting participant feedback.** Automated acceptance can check workflow outcomes. It cannot establish whether a teacher can run a lesson unaided, a learner understands the vocabulary or a screen reader announces a round in time.
 
-Run a supervised pilot on the intended HTTPS domain. Use a teacher, two learners on separate devices and an observer. Use aliases and no real student records. For each task record pass, fail or blocked, device/browser, observation and an issue reference. Omit room codes, tokens, names and identifiable screenshots.
+Run a supervised pilot on the intended HTTPS domain. Use a teacher, three learners on separate devices and an observer. Use aliases and no real student records. For each task record pass, fail or blocked, device/browser, observation and an issue reference. Omit room codes, tokens, names and identifiable screenshots.
 
-1. **Teacher** — Create a hard synonym game with ten rounds, show the code, admit both learners and explain what they must do. Confirm that the start control is unavailable until a learner joins.
-2. **Learners** — Join using the code. One learner uses only the keyboard or their normal assistive tools. Both identify the current clue and remaining time and select a cell. Confirm they can tell when a choice is saved.
+1. **Teacher** — Create a hard synonym game with ten rounds, import the sample list, show the QR code, admit all three learners and explain what they must do. Confirm that the start control is unavailable until a learner joins.
+2. **Learners** — Scan a QR code on one physical phone and join by code on another. Try the local voice and replay on a device with speech installed. Confirm the answer is never spoken before review. One learner uses only the keyboard or their normal assistive tools. All identify the current clue and remaining time and select a cell. Confirm they can tell when a choice is saved.
 3. **Recovery** — Disconnect one device briefly. Confirm that the other player can continue. Reconnect, reload and verify the right room, phase and selection return without submitting twice.
 4. **Moderation** — Remove an extra test participant. Confirm the removed device cannot re-enter with the old link. In a separate lobby, leave as host and confirm the next member can start.
-5. **Learning** — Finish the game. Each learner explains one missed word using its definition and example, distinguishes a skipped turn from a wrong answer and checks that only their own choices appear. Start another game and confirm no previous choices carry over.
+5. **Learning** — Finish the game. Each learner explains one missed word using its definition and example, distinguishes a skipped turn from a wrong answer and checks that only their own choices appear. Try a practice deck and check how the choices change after a miss and two successes. The teacher checks the aggregate report. Use its suggested level, override it, then start a new game with a fresh list and confirm no previous choices carry over.
 6. **Pilot decision** — Ask what was confusing, which words were ambiguous, and whether ten seconds was enough with the device used. Record the teacher's decision and outstanding issues. Block rollout on incorrect scores, cross-room disclosure, missing answers, inaccessible essential controls or an unrecoverable room.
 
 | Build and date | Role | Device and browser | Task | Outcome | Evidence or issue | Retest |
 |---|---|---|---|---|---|---|
 | | | | | | | |
-
-## Suggested next features
-
-1. **Practise missed words** — Start a short private quiz from the existing review. Include only missed or skipped questions, randomize choices and keep the practice score separate. This can run in the browser without storing more student data. Measure completion and immediate retry accuracy.
-2. **QR join link** — Show a QR code and a copyable invite beside the room code. Include only the code. Ask for a name before joining and handle expired or full rooms. Measure time from displaying the invite to everyone joining.
-3. **Teacher debrief** — After the game, show the three most frequently missed words with definitions and a suggested example. Use aggregate counts without exposing individual selections. Suppress small groups where a single learner's answer could be inferred.
-4. **Read the clue aloud** — Offer opt-in speech with a replay button and the same visible clue. Keep answer words hidden during play and retain the text-only experience when no suitable voice is available.

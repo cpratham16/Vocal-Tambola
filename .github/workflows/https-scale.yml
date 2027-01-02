@@ -28,5 +28,8 @@ jobs:
           nproc
           free -m
           node scripts/load-direct.mjs 500 40 --https | tee "$RUNNER_TEMP/https.log"
-      - name: Enforce p99 below 200 ms
-        run: node scripts/check-latency.mjs "$RUNNER_TEMP/https.log"
+      - name: Enforce p99 below 200 ms including all 500 teacher reports
+        shell: bash
+        run: |
+          grep -Fxq 'Caddy HTTPS and WSS run 500 rooms x 40 players' "$RUNNER_TEMP/https.log"
+          node scripts/check-latency.mjs "$RUNNER_TEMP/https.log" --classrooms

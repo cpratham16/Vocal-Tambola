@@ -17,6 +17,16 @@ The checklist below is the original acceptance plan. This table records the impl
 | R6 | Local fonts, form errors, keyboard, axe, 320/375 px views, landscape, simulated 200% zoom, clipboard fallback and a 40-person lobby | Manual assistive technology and physical device pass |
 | R7 | [Single-host release](production.md), local TLS and WSS, private metrics, admission, drain, restart, restore and 24-hour production retention after expiry | Public domain and certificate, monitored pilot, rollback on the target host and higher concurrency gates in the [load report](load-testing.md) |
 
+### Classroom features
+
+[Classroom guide](classroom.md) · [Acceptance and system tests](system-testing.md)
+
+| Priority | Delivered | Follow-up |
+|---|---|---|
+| P1 | Private missed-word practice, locally generated QR invites and aggregate post-game reporting for the current host | Observe a teacher running a debrief and learners joining by phone |
+| P2 | Opt-in local clue speech, review pronunciation, pasted and imported custom lists, V7 storage | Listen on pilot devices and review lesson meaning |
+| P3 | Adaptive private practice, fixed-choice alternative and editable next-game suggestions for individuals and classes | Validate thresholds with teachers before drawing learning conclusions |
+
 ### Multi-room follow-up
 
 A dedicated game start queue resolved the reproduced HTTP 503 BUSY burst. The [load report](load-testing.md) now includes repeated end-to-end HTTPS and WSS trials with up to 500 overlapping rooms of 40, plus separate 1,000-player burst and direct backend tests. All three paced HTTPS trials on 3c51741 verified 200,000 answers each and passed the ten p99 checks. The highest p99 was 79 ms. The report preserves earlier failed trials. Keep the production cap conservative until the intended host passes repeated HTTPS, soak and reconnect tests.
@@ -157,4 +167,4 @@ Each row is a reviewable work package. The estimates are engineering days for on
 3. Start with a capped private cohort. If rounds diverge or results fail to persist, pause new starts, retain diagnostic records and drain or explicitly abort affected sessions. Roll back application versions only against a compatible schema.
 4. Verify a new two-person game, a previous result and the database totals after every rollout or rollback. Expand only after the measured gates pass.
 
-**Deferred** — Public scoreboard sharing, confetti, custom lists, accounts, native clients and speculative infrastructure changes remain outside this recovery effort. Revisit them after players can reliably finish a match and review what they learned.
+**Deferred** — Public scoreboard sharing, confetti, accounts, native clients and speculative infrastructure changes remain outside this recovery effort. Revisit them after players can reliably finish a match and review what they learned.

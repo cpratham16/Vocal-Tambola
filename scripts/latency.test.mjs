@@ -63,3 +63,14 @@ test('reconciles the smaller classroom report with each measured series', () => 
     assert.equal(check(report(broken)),1)
   }
 })
+
+test('checks the count, latency and TLS request proof for every classroom dashboard', () => {
+  const report = valid.replace('requests=161 WSS sockets=20','requests=162 WSS sockets=20 reports=1')
+  const dashboards = report+'\ninsights n=1 p50=12 p95=12 p99=12 max=12 ms'
+  assert.equal(check(dashboards,'--classrooms'),0)
+  for (const missing of [valid,report,dashboards.replace('reports=1','reports=0'),
+    dashboards.replace('requests=162','requests=161'),dashboards.replace('insights n=1','insights n=2'),
+    dashboards.replace('p99=12 max=12','p99=200 max=200')]) {
+    assert.equal(check(missing,'--classrooms'),1)
+  }
+})

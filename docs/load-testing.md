@@ -4,13 +4,21 @@
 
 **Result on 3c51741 — three of three independent 20,000-player trials passed.** The largest p99 across all ten operations in each trial was 44, 49 and 79 ms respectively. The largest individual samples were 169, 156 and 190 ms. Each trial verified 500 overlapping rooms of 40 through Caddy. The default production limit stays at one classroom pending validation on the actual host.
 
+### Classroom feature checks
+
+The updated HTTPS scale workflow checks all ten original p99 operations and an eleventh series, `insights`. Each host opens a dashboard after their review. The client reconstructs learner selections from the deterministic pick sequence and verifies the session, number of learners, per-round correctness and skips. An HTTPS run now includes one additional verified request per room. Use `--classrooms` to require these results when checking a log. The historical tables below predate this extension.
+
+An additional [400-player lesson run](https://github.com/cpratham16/Vocal-Tambola/actions/runs/53341297754/job/165194237043) used ten full classrooms starting together, with a different rotation of the example vocabulary in each. It verified 8,000 phase events, 4,000 answer receipts, 400 private reviews, ten host reports and rejection of unauthorized readers. There were zero discrepancies. This is a separate correctness test with concurrent starts and completions. Start and review p99 reached 201 and 277 ms, above the latency target. Scheduler, signal, clue and receipt p99 were 33, 57, 45 and 7 ms.
+
+The 1,000-player regression retained its original ten-room batches and p99 gate. On [P1](https://github.com/cpratham16/Vocal-Tambola/actions/runs/53340050639/job/165190213786), starts reached 225 ms. The [P2](https://github.com/cpratham16/Vocal-Tambola/actions/runs/53340685320/job/165192261148) and [P3](https://github.com/cpratham16/Vocal-Tambola/actions/runs/53341012591/job/165193308190) runs passed all six p99 limits, peaking at 193 and 152 ms. All three verified the full 10,000 selections. Repeat on the deployment hardware before raising admission.
+
 ### Reproduction
 
 Run the [HTTPS scale workflow](../.github/workflows/https-scale.yml) on demand. Each trial has its own Linux runner, Docker network, PostgreSQL database, Caddy CA and application. To reproduce a single trial, run the following on a host sized for the app, proxy, database **and** load generator. The full-scale workload is too large for a 7.7 GiB Docker VM.
 
 ```sh
 node scripts/load-direct.mjs 500 40 --https > /tmp/wordbingo-https.log &&
-  node scripts/check-latency.mjs /tmp/wordbingo-https.log
+  node scripts/check-latency.mjs /tmp/wordbingo-https.log --classrooms
 ```
 
 The `--https` flag is essential. Without it the same tool measures the backend directly. With it, the load client is attached only to the front network. Its fixed destination is Caddy. Each socket verifies the localhost certificate against the temporary CA. Each HTTP request verifies the chain and HSTS header. Connections go through Caddy, Spring and PostgreSQL. Credentials are generated per run. Only the public CA is passed to the driver on stdin.
@@ -175,7 +183,7 @@ node scripts/load-rooms.mjs 50 20 3000 --poll --batch=10 > /tmp/rooms.log &&
 node scripts/check-latency.mjs /tmp/rooms.log --all-samples
 ```
 
-The checker accepts raw stdout from one benchmark. It requires a completed game run, all six gameplay timing series and p99 strictly below 200 ms for each. The large HTTPS scenario also requires complete room creation, join, WSS handshake and presence timings, an exact TLS request count and all game counters. Use `--all-samples` to check every maximum instead. A failed command or incomplete log blocks a release decision. The 1,000-player and both high-density jobs gate correctness and p99. The checker writes a percentile table to the Actions summary, including misses. Validate capacity on the intended host before increasing admission.
+The checker accepts raw stdout from one benchmark. It requires a completed game run, all six gameplay timing series and p99 strictly below 200 ms for each. The large HTTPS scenario also requires complete room creation, join, WSS handshake and presence timings, an exact TLS request count, one host report per room for current logs and all game counters. Use `--all-samples` to check every maximum instead. A failed command or incomplete log blocks a release decision. The 1,000-player and both high-density jobs gate correctness and p99. The checker writes a percentile table to the Actions summary, including misses. Validate capacity on the intended host before increasing admission.
 
 ## Timing definitions
 
