@@ -115,6 +115,10 @@ class RoomIntegrationTest {
         String path = "/api/rooms/" + host.get("roomCode");
         var other = create();
         var guest = http.postForObject(path + "/join", Map.of("displayName", " Guest "), Map.class);
+        String results = "/api/game/" + host.get("roomCode") + "/results";
+        assertThat(http.getForEntity(results,String.class).getStatusCode().value()).isEqualTo(401);
+        assertThat(http.exchange(results,HttpMethod.GET,bearer(other),String.class).getStatusCode().value()).isEqualTo(403);
+        assertThat(http.exchange(results,HttpMethod.GET,bearer(guest),String.class).getStatusCode().value()).isEqualTo(409);
         assertThat(http.getForEntity(path, String.class).getStatusCode().value()).isEqualTo(401);
         assertThat(http.exchange(path, HttpMethod.GET, bearer(other), String.class).getStatusCode().value()).isEqualTo(403);
         assertThat(http.exchange(path, HttpMethod.GET, bearer(host), String.class).getBody()).contains("\"isHost\":true");
@@ -124,6 +128,7 @@ class RoomIntegrationTest {
         assertThat(http.exchange(path + "/players/" + guest.get("playerId"), HttpMethod.DELETE,
                 bearer(host), String.class).getStatusCode().value()).isEqualTo(204);
         assertThat(http.exchange(path, HttpMethod.GET, bearer(guest), String.class).getStatusCode().value()).isEqualTo(403);
+        assertThat(http.exchange(results,HttpMethod.GET,bearer(guest),String.class).getStatusCode().value()).isEqualTo(403);
     }
 
     @Test void savesEveryRoundAndRestoresResults() {

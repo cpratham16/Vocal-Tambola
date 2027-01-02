@@ -65,22 +65,33 @@ public class MatchController {
         return new Shared(game,scores);
     }
 
+    private record Attempt(int round, Integer cellIndex, String selectedWord, boolean correct, int points) {}
+    private record Review(UUID sessionId, Attempt attempt) {}
+
     @GetMapping("/results")
     public Map<String,Object> results(@PathVariable String code, Principal principal) {
         String room = code.toUpperCase(Locale.ROOT);
-        // A finished session contains one row per round, including missed turns.
-        // Resolve its identity and this player's history in the same snapshot.
-        var attempts = db.queryForList("""
-            select a.session_id, a.round_index as round,a.cell_index as "cellIndex",
-                a.selected_word as "selectedWord",a.is_correct as correct,a.score_earned as points
-            from rooms r join player_responses a on a.session_id=r.attempt_id
-            where r.code=? and r.status='FINISHED' and r.expires_at>now() and a.player_id=?
+        // The outer join distinguishes a valid member with no final results
+        // from a removed, expired or foreign member. No private rows are cached.
+        var rows = db.query("""
+            select r.attempt_id, a.round_index, a.cell_index, a.selected_word,
+                   a.is_correct, a.score_earned
+            from players p join rooms r on r.id=p.room_id
+            left join player_responses a on r.status='FINISHED' and
+                a.session_id=r.attempt_id and a.player_id=p.id
+            where r.code=? and p.id=? and not p.is_kicked and r.status<>'EXPIRED'
+              and (r.status in ('ACTIVE','PREPARING') or r.expires_at>now())
             order by a.round_index
-            """,room,UUID.fromString(principal.getName()));
-        if (attempts.isEmpty())
+            """,(rs,n) -> new Review(rs.getObject(1,UUID.class),
+                rs.getObject(2)==null ? null : new Attempt(rs.getInt(2),rs.getObject(3,Integer.class),
+                        rs.getString(4),rs.getBoolean(5),rs.getInt(6))),
+                room,UUID.fromString(principal.getName()));
+        if (rows.isEmpty())
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,"MEMBERSHIP_REQUIRED");
+        if (rows.get(0).attempt()==null)
             throw new ResponseStatusException(HttpStatus.CONFLICT,"GAME_IN_PROGRESS");
-        UUID id = (UUID) attempts.get(0).get("session_id");
-        attempts.forEach(a -> a.remove("session_id"));
+        UUID id = rows.get(0).sessionId();
+        var attempts = rows.stream().map(Review::attempt).toList();
         // Do not hold a JDBC connection while waiting for the first reader.
         var summary = completed.get(id);
         if (summary == null) {

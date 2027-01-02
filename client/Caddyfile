@@ -1,5 +1,8 @@
 {$SITE_ADDRESS::80} {
-    encode gzip
+    encode {
+        gzip 1
+        minimum_length 1024
+    }
     header {
         X-Content-Type-Options nosniff
         Referrer-Policy no-referrer
@@ -23,6 +26,7 @@
             header_up -Forwarded
             header_up -X-Real-IP
             transport http {
+                keepalive_idle_conns_per_host 64
                 dial_timeout 3s
                 response_header_timeout 35s
             }

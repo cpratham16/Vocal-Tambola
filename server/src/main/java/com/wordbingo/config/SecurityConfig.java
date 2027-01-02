@@ -53,9 +53,13 @@ public class SecurityConfig {
                         Membership.Member member;
                         try {
                             String auth = req.getHeader("Authorization");
-                            // Presence checks membership, expiry and removal in its heartbeat query.
-                            member = "POST".equals(req.getMethod()) && path.matches("/api/rooms/[A-Za-z0-9]{6}/presence")
-                                    ? membership.verifyToken(auth) : membership.authenticate(auth);
+                            // Only these two exact routes check live membership, removal and
+                            // expiry in the same database statement as the response data.
+                            boolean checksMember = ("POST".equals(req.getMethod()) &&
+                                    path.matches("/api/rooms/[A-Za-z0-9]{6}/presence")) ||
+                                    ("GET".equals(req.getMethod()) &&
+                                    path.matches("/api/game/[A-Za-z0-9]{6}/results"));
+                            member = checksMember ? membership.verifyToken(auth) : membership.authenticate(auth);
                         } catch (ResponseStatusException e) {
                             fail(res, e.getStatusCode().value(), "ACCESS_DENIED");
                             return;

@@ -52,6 +52,9 @@ func configureHTTPS() {
 	transport := client.Transport.(*http.Transport)
 	transport.DialContext = dial
 	transport.TLSClientConfig = tlsConfig
+	transport.ForceAttemptHTTP2 = true
+	transport.MaxConnsPerHost = 96
+	transport.MaxIdleConnsPerHost = 96
 	dialer.NetDialContext = dial
 	dialer.TLSClientConfig = tlsConfig.Clone()
 	api = "https://localhost/api/"
@@ -127,6 +130,10 @@ func call(path, body, token string, status int, dst any) {
 		_, err = io.Copy(io.Discard, res.Body)
 	} else {
 		err = json.NewDecoder(res.Body).Decode(dst)
+		// Consume the final gzip/chunked bytes so the transport can reuse TLS.
+		if err == nil {
+			_, err = io.Copy(io.Discard, res.Body)
+		}
 	}
 	check(err == nil, "invalid API response")
 	elapsed := time.Since(start).Milliseconds()

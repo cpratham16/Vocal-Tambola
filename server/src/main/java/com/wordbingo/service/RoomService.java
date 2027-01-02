@@ -23,6 +23,7 @@ import java.util.stream.Collectors;
 public class RoomService {
 
     private final RoomRepository roomRepository;
+    private final org.springframework.jdbc.core.JdbcTemplate db;
     private final GameControl control;
     private final PlayerRepository playerRepository;
     private final JwtUtil jwtUtil;
@@ -40,64 +41,68 @@ public class RoomService {
     @Transactional
     public Map<String, Object> createRoom(CreateRoomRequest req) {
         validate(req);
+        // Sign before taking the global admission lock. The deferred host
+        // constraint permits creating the room and its host in one statement.
+        UUID host = UUID.randomUUID();
+        String code = generateCode();
+        String token = jwtUtil.generate(host,code,true);
         control.admit(true);
-        String code = generateUniqueCode();
-        Room room = Room.builder()
-                .code(code)
-                .difficulty(req.getDifficulty())
-                .maxPlayers((short) req.getMaxPlayers().intValue())
-                .questionCount((short) req.getQuestionCount().intValue())
-                .timePerQuestion((short) req.getTimePerQuestion().intValue())
-                .questionType(req.getQuestionType())
-                .createdAt(Instant.now())
-                .expiresAt(Instant.now().plusSeconds(expireHours * 3600L))
-                .build();
-        room = roomRepository.save(room);
-
-        Player host = Player.builder()
-                .room(room)
-                .displayName(req.getHostDisplayName())
-                .isHost(true)
-                .connectedAt(Instant.now())
-                .build();
-        host = playerRepository.save(host);
-
-        // Update host reference in room
-        room.setHostPlayerId(host.getId());
-        roomRepository.save(room);
-
-        String token = jwtUtil.generate(host.getId(), code, true);
-        return Map.of("roomCode", code, "playerId", host.getId().toString(), "isHost", true, "token", token);
+        for (int attempt=0; attempt<8; attempt++) {
+            int inserted = db.update("""
+                with created as (
+                    insert into rooms(code,host_player_id,difficulty,max_players,question_count,
+                            time_per_question,question_type,expires_at)
+                    values (?,?,?,?,?,?,?,now()+? * interval '1 hour')
+                    on conflict(code) do nothing returning id
+                )
+                insert into players(id,room_id,display_name,is_host)
+                select ?,id,?,true from created
+                """,code,host,req.getDifficulty(),req.getMaxPlayers(),req.getQuestionCount(),
+                    req.getTimePerQuestion(),req.getQuestionType(),expireHours,host,req.getHostDisplayName());
+            if (inserted == 1)
+                return Map.of("roomCode",code,"playerId",host.toString(),"isHost",true,"token",token);
+            code = generateCode();
+            token = jwtUtil.generate(host,code,true);
+        }
+        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"ROOM_CAPACITY");
     }
 
     @Transactional
     public Map<String, Object> joinRoom(String code, JoinRoomRequest req) {
         control.admit(false);
-        Room room = lock(code);
-        if (!"LOBBY".equals(room.getStatus()))
+        if (!code.matches("[A-HJ-NP-Z2-9]{6}"))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "INVALID_CODE");
+        // Lock first, then count in a fresh READ COMMITTED snapshot so two
+        // arrivals competing for the final seat cannot both succeed.
+        var rooms = db.queryForList("""
+            select id,status,max_players,expires_at<=now() as expired
+            from rooms where code=? for update
+            """,code);
+        if (rooms.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND,"ROOM_NOT_FOUND");
+        var room = rooms.get(0);
+        if ("EXPIRED".equals(room.get("status")) ||
+                ("LOBBY".equals(room.get("status")) && Boolean.TRUE.equals(room.get("expired"))))
+            throw new ResponseStatusException(HttpStatus.GONE,"ROOM_EXPIRED");
+        if (!"LOBBY".equals(room.get("status")))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "GAME_ALREADY_STARTED");
-
-        long playerCount = playerRepository.countByRoomIdAndIsKickedFalse(room.getId());
-        if (playerCount >= room.getMaxPlayers())
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "ROOM_FULL");
-
-        Player player = Player.builder()
-                .room(room)
-                .displayName(req.getDisplayName())
-                .isHost(false)
-                .connectedAt(Instant.now())
-                .build();
-        playerRepository.save(player);
-
-        long updatedPlayerCount = playerCount + 1;
+        UUID player = UUID.randomUUID();
+        var counts = db.queryForList("""
+            with slots as (
+                select count(*) as used from players where room_id=? and not is_kicked
+            ), joined as (
+                insert into players(id,room_id,display_name)
+                select ?,?,? from slots where used < ? returning room_id
+            )
+            update rooms set expires_at=now()+? * interval '1 hour' from joined
+            where rooms.id=joined.room_id returning (select used+1 from slots)
+            """,Long.class,room.get("id"),player,room.get("id"),req.getDisplayName(),
+                    room.get("max_players"),expireHours);
+        if (counts.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT,"ROOM_FULL");
         afterCommit(() -> broker.convertAndSend("/topic/room/" + code, (Object) Map.of(
-            "event", "PLAYER_JOINED",
-            "playerId", player.getId().toString(),
-            "displayName", player.getDisplayName(),
-            "playerCount", updatedPlayerCount)));
-
-        String token = jwtUtil.generate(player.getId(), code, false);
-        return Map.of("roomCode", code, "playerId", player.getId().toString(), "isHost", false, "token", token);
+            "event", "PLAYER_JOINED", "playerId",player.toString(),
+            "displayName",req.getDisplayName(),"playerCount",counts.get(0))));
+        return Map.of("roomCode",code,"playerId",player.toString(),"isHost",false,
+                "token",jwtUtil.generate(player,code,false));
     }
 
     @Transactional(readOnly = true)
@@ -200,16 +205,10 @@ public class RoomService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid timePerQuestion");
     }
 
-    private String generateUniqueCode() {
+    private String generateCode() {
         String chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-        Random rng = random;
-        String code;
-        do {
-            StringBuilder sb = new StringBuilder(6);
-            for (int i = 0; i < 6; i++)
-                sb.append(chars.charAt(rng.nextInt(chars.length())));
-            code = sb.toString();
-        } while (roomRepository.existsByCode(code));
-        return code;
+        StringBuilder sb = new StringBuilder(6);
+        for (int i=0; i<6; i++) sb.append(chars.charAt(random.nextInt(chars.length())));
+        return sb.toString();
     }
 }

@@ -59,11 +59,20 @@ await withStack(async ({compose, db, sql, call, eventually, marker}) => {
   const other = await create()
   await call('/api/rooms',503,settings)
   const path = '/api/rooms/' + host.roomCode
+  const gamePath = '/api/game/' + host.roomCode
+  await call(path,401)
+  await call(gamePath+'/results',401)
+  await call(path,403,null,other.token)
+  await call(gamePath+'/results',403,null,other.token)
+  await call(gamePath+'/results',409,null,host.token)
+  await call(path+'/join',400,{displayName:' '})
   const members = [host]
   for (let i=1; i<40; i++) {
     members.push(JSON.parse((await call(path+'/join',200,{displayName:'Player'+i})).text))
   }
   await call(path+'/join',409,{displayName:'Extra'})
+  await call(path+'/start',403,{},members[1].token)
+  assert.equal(JSON.parse((await call(path,200,null,host.token)).text).status,'LOBBY')
   const clients = members.map(member => connect(member,host.roomCode))
   await eventually(function connected() {
     assert.ok(!clients.some(c => c.failed),'WSS connection failed')
@@ -75,6 +84,13 @@ await withStack(async ({compose, db, sql, call, eventually, marker}) => {
   })
   const opening = JSON.parse((await call('/api/game/'+host.roomCode+'/state',200,null,host.token)).text)
   assert.equal(opening.phase,'COUNTDOWN')
+  assert.equal(opening.grid.flat().length,20)
+  assert.ok(!('questions' in opening || 'scores' in opening || 'attempts' in opening))
+  await call(path+'/start',409,{},host.token)
+  await call(path+'/join',409,{displayName:'Late'})
+  await call(gamePath+'/state',403,null,other.token)
+  await call(gamePath+'/results',409,null,members[1].token)
+  console.log('Verified HTTPS membership, host-only start, input validation and pre-game privacy')
   const times = await Promise.all(members.map(async member => {
     const started = performance.now()
     const state = JSON.parse((await call('/api/game/'+host.roomCode+'/state',200,null,member.token)).text)
@@ -90,6 +106,10 @@ await withStack(async ({compose, db, sql, call, eventually, marker}) => {
   report('40 WSS answer acknowledgements',clients.map(c => c.confirmed-c.opened))
   assert.equal(sql('select count(*) from player_responses'),'40')
   assert.equal(sql('select count(distinct player_id) from player_responses'),'40')
+  const privateState = JSON.parse((await call(gamePath+'/state',200,null,members[1].token)).text)
+  assert.equal(privateState.myCell,0)
+  assert.ok(!('answer' in privateState.currentQuestion))
+  assert.ok(!('attempts' in privateState || 'scores' in privateState || 'questions' in privateState))
   clients.forEach(c => c.socket.close())
   writeFileSync(marker,'')
   assert.equal(JSON.parse((await call('/health')).text).status,'draining')
