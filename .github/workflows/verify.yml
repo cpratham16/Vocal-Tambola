@@ -14,9 +14,12 @@ jobs:
         with:
           node-version-file: .nvmrc
       - name: Check ten-room start bursts, receipts and rankings
+        shell: bash
         run: |
           ulimit -n 8192
-          node scripts/load-rooms.mjs 50 20 3000 --poll --batch=10
+          node scripts/load-rooms.mjs 50 20 3000 --poll --batch=10 | tee "$RUNNER_TEMP/rooms.log"
+      - name: Enforce classroom p99 below 200 ms
+        run: node scripts/check-latency.mjs "$RUNNER_TEMP/rooms.log"
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 15

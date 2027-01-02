@@ -1,6 +1,6 @@
 // Apply the release target to one completed raw benchmark log. Reject partial
 // output, including a fast first round followed by a failed game.
-import { readFileSync } from 'node:fs'
+import { appendFileSync, readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 
 const [file, strict] = process.argv.slice(2)
@@ -16,7 +16,8 @@ if (reports.length) {
   const report = JSON.parse(reports[0][1])
   clients = report.rooms * report.players
   assert.ok(/^PASS\s*$/m.test(log) && report.peakRooms === report.rooms &&
-    !report.counts.errors && !report.counts.discrepancies && report.counts.finished === clients &&
+    report.counts.errors === 0 && report.counts.discrepancies === 0 && report.counts.finished === clients &&
+    report.counts.sockets === clients && report.counts.events === clients*20 && report.counts.receipts === clients*10 &&
     report.outstandingEvents === 0 && report.outstandingReceipts === 0, 'Incomplete HTTPS run')
   ms = report.ms
 } else {
@@ -34,19 +35,31 @@ if (reports.length) {
   }
   assert.ok(/^PASS: database counts verified\s*$/m.test(log),'Incomplete backend run')
   ms = {}
-  for (const match of log.matchAll(/^(\w+) n=(\d+) p50=-?\d+ p95=-?\d+ p99=(-?\d+) max=(-?\d+) ms\s*$/gm)) {
-    ms[match[1]] = {n:Number(match[2]),p99:Number(match[3]),max:Number(match[4])}
+  for (const match of log.matchAll(/^(\w+) n=(\d+) p50=(-?\d+) p95=(-?\d+) p99=(-?\d+) max=(-?\d+) ms\s*$/gm)) {
+    const [,key,n,p50,p95,p99,max] = match
+    assert.ok(!Object.hasOwn(ms,key),'Duplicate series '+key)
+    ms[key] = {n:+n,p50:+p50,p95:+p95,p99:+p99,max:+max}
   }
 }
 const metric = strict ? 'max' : 'p99'
 for (const key of ['start','scheduler','signal','clue','receipt','results']) {
   phases[key] = clients * (key === 'start' || key === 'results' ? 1 : 10)
 }
+const summary = [
+  '### '+clients+' players · '+metric+' below 200 ms',
+  '',
+  '| Operation | Samples | p50 | p95 | p99 | Max | Target |',
+  '|---|---:|---:|---:|---:|---:|---|'
+]
 for (const [key,expected] of Object.entries(phases)) {
   const value = ms[key]?.[metric]
-  assert.ok(expected > 0 && ms[key]?.n === expected && Number.isFinite(value) && value >= 0 && ms[key].max >= ms[key].p99,
+  const {n,p50,p95,p99,max} = ms[key] ?? {}
+  assert.ok(expected > 0 && n === expected && [p50,p95,p99,max].every(Number.isSafeInteger) &&
+      0 <= p50 && p50 <= p95 && p95 <= p99 && p99 <= max,
     'Missing samples or invalid timing for '+key)
+  summary.push('| '+[key,n,p50,p95,p99,max,value < 200 ? 'Pass' : 'Miss'].join(' | ')+' |')
   console.log(key,metric,value,'ms')
   if (value >= 200) process.exitCode = 1
 }
+if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY,summary.join('\n')+'\n')
 if (process.exitCode) console.error('Latency target missed. Each '+metric+' must be below 200 ms.')

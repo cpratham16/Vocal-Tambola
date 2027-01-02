@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { createSchema, joinSchema } from '../services/roomContract'
 import { ArrowRight, Hash } from 'lucide-react'
-import { toast } from 'sonner'
+import { roomError } from '../services/roomErrors'
 import Button from '../components/Button'
 import { roomService } from '../services/roomService'
 import { useAuthStore } from '../store/useAuthStore'
@@ -43,7 +43,7 @@ export default function HomePage() {
             setAuth({ roomCode: res.roomCode, token: res.token, playerId: res.playerId, displayName: data.hostDisplayName, isHost: true })
             navigate(`/room/${res.roomCode}/lobby`)
         } catch (err) {
-            toast.error(err.response?.data?.message || 'Failed to create room')
+            createForm.setError('root.server', { message: roomError(err, 'Could not create a room. Check your connection and try again.') })
         } finally {
             setLoading(false)
         }
@@ -57,7 +57,7 @@ export default function HomePage() {
             setAuth({ roomCode: code, token: res.token, playerId: res.playerId, displayName: data.displayName, isHost: false })
             navigate(`/room/${code}/lobby`)
         } catch (err) {
-            toast.error(err.response?.data?.message || 'Failed to join room')
+            joinForm.setError('root.server', { message: roomError(err, 'Could not join this room. Check your connection and try again.') })
         } finally {
             setLoading(false)
         }
@@ -152,6 +152,9 @@ export default function HomePage() {
                                 </select>
                             </div>
 
+                            {createForm.formState.errors.root?.server && (
+                                <p role="alert" className="text-red-800 text-sm">{createForm.formState.errors.root.server.message}</p>
+                            )}
                             <Button type="submit" size="lg" disabled={loading}>
                                 {loading ? 'Creating...' : 'Create Room'} <ArrowRight size={18} />
                             </Button>
@@ -183,6 +186,9 @@ export default function HomePage() {
                                 )}
                             </div>
 
+                            {joinForm.formState.errors.root?.server && (
+                                <p role="alert" className="text-red-800 text-sm">{joinForm.formState.errors.root.server.message}</p>
+                            )}
                             <Button type="submit" size="lg" disabled={loading}>
                                 {loading ? 'Joining...' : 'Join Room'} <ArrowRight size={18} />
                             </Button>

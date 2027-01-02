@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import Button from '../components/Button'
 import { useRoomStore } from '../store/useRoomStore'
 import { useAuthStore } from '../store/useAuthStore'
+import { roomError } from '../services/roomErrors'
 import { roomService } from '../services/roomService'
 import { useGameStore } from '../store/useGameStore'
 
@@ -41,7 +42,7 @@ export default function LobbyPage() {
             await roomService.startGame(code)
             useRoomStore.getState().setStatus('PREPARING')
         } catch (err) {
-            toast.error(err.response?.data?.message || 'Cannot start game')
+            toast.error(roomError(err, 'Could not start the game. Check your connection.'))
         } finally {
             setStarting(false)
         }
