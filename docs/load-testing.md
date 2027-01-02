@@ -2,6 +2,10 @@
 
 ## HTTPS scale test
 
+**Result on 3c51741 — three of three independent 20,000-player trials passed.** The largest p99 across all ten operations in each trial was 44, 49 and 79 ms respectively. The largest individual samples were 169, 156 and 190 ms. Each trial verified 500 overlapping rooms of 40 through Caddy. The default production limit stays at one classroom pending validation on the actual host.
+
+### Reproduction
+
 Run the [HTTPS scale workflow](../.github/workflows/https-scale.yml) on demand. Each trial has its own Linux runner, Docker network, PostgreSQL database, Caddy CA and application. To reproduce a single trial, run the following on a host sized for the app, proxy, database **and** load generator. The full-scale workload is too large for a 7.7 GiB Docker VM.
 
 ```sh
@@ -14,6 +18,31 @@ The `--https` flag is essential. Without it the same tool measures the backend d
 Each of 20,000 simulated players authenticates a separate WSS connection. REST traffic shares a bounded keepalive pool. The test includes creation, joining, subscribing, presence, all ten rounds, private receipts and individual results. Starting with 704d594, HTTPS registration is paced at one admission every 6 ms with up to four rooms enrolling and 32 concurrent upgrades. It waits for all sockets before starting one room every 180 ms over roughly 90 seconds. The prior profile enrolled up to 12 rooms without a pacing interval and used a 60-second start spread. The profile change reduces arrival pressure, so the results are specific to that ramp. No samples are discarded. Each match still has ten 10-second rounds, a three-second answer spread, and presence checks every 12–20 seconds. All 500 rooms must overlap. It validates every phase revision, command, recorded selection, correctness flag, total and rank, then checks database counts. Times include waiting for an HTTP connection. WSS handshake time covers the TLS connection and HTTP upgrade. It excludes STOMP authentication.
 
 Use p99 for each operation in each independent run. Do not average away a slow trial. The maximum is a separate measure. An interrupted or incorrect game is always a failure. The 20,000-player clients do not render the UI. Real Chromium tests exercise the deployed web build separately. These measurements exclude the public internet, DNS propagation, WAN loss, live model providers and a reconnect storm.
+
+### 3c51741 · [three HTTPS trials](https://github.com/cpratham16/Vocal-Tambola/actions/runs/53265374667)
+
+Times are in milliseconds. Each cell gives p50 / p95 / **p99** / maximum. The gate applies to p99 for every operation in each trial.
+
+| Operation | [Trial 1](https://github.com/cpratham16/Vocal-Tambola/actions/runs/53265374667/job/164953520427) | [Trial 2](https://github.com/cpratham16/Vocal-Tambola/actions/runs/53265374667/job/164953520291) | [Trial 3](https://github.com/cpratham16/Vocal-Tambola/actions/runs/53265374667/job/164953520493) |
+|---|---:|---:|---:|
+| Start | 6 / 18 / **28** / 51 | 6 / 16 / **37** / 61 | 9 / 25 / **54** / 119 |
+| Scheduler | 9 / 15 / **24** / 59 | 9 / 16 / **27** / 60 | 9 / 18 / **37** / 108 |
+| Round signal | 10 / 17 / **29** / 84 | 11 / 19 / **32** / 75 | 11 / 23 / **46** / 116 |
+| Clue | 1 / 4 / **10** / 39 | 2 / 5 / **11** / 35 | 2 / 8 / **25** / 95 |
+| Receipt | 15 / 29 / **44** / 113 | 15 / 31 / **49** / 131 | 17 / 42 / **79** / 166 |
+| Review | 13 / 24 / **38** / 70 | 14 / 24 / **36** / 103 | 16 / 32 / **55** / 111 |
+| Create | 2 / 7 / **34** / 169 | 2 / 8 / **21** / 156 | 2 / 12 / **37** / 166 |
+| Join | 1 / 5 / **14** / 51 | 1 / 5 / **13** / 50 | 2 / 9 / **19** / 87 |
+| WSS upgrade | 2 / 7 / **15** / 70 | 2 / 8 / **17** / 89 | 3 / 14 / **29** / 104 |
+| Presence | 1 / 5 / **16** / 85 | 1 / 6 / **18** / 78 | 1 / 12 / **30** / 190 |
+
+Each completed run verified all 20,000 sockets, 400,000 phase events, 200,000 private answer receipts and 20,000 reviews. HTTPS request totals were 328,128, 328,117, 328,349 in table order.
+
+Across the completed trials, sampled memory peaked at 3,014 MiB for Spring, 3,181 MiB for Caddy, 214 MiB for PostgreSQL, 1,181 MiB for the client driver. Samples were taken every 15 seconds. The driver competed with the stack for the same host resources.
+
+The optional scale profile on this revision combines overlapping lobby pulses by player and room, while token renewal remains private to each request. The two preceding revisions used the same ramp. Across the three latest runs the driver verified 984,594 HTTPS requests, 60,000 WSS connections, 1.2 million phase events, 600,000 commands and 60,000 reviews. Peak concurrency was 20,000 per run. The runners reported four CPUs and 15,700–15,982 MiB RAM each.
+
+The workflow enforced p99. Rechecking the three recorded summaries with `--all-samples` also passed. This is a short, synthetic end-to-end protocol test on isolated hosts. Earlier trials had high variance on shared hardware. The tests cannot separate machine differences from the effect of each optimization. Before advertising this capacity, repeat the workload on the deployment host with external load generation, longer sessions, real browser traffic and reconnect bursts.
 
 ### 95cb183 · [three HTTPS trials](https://github.com/cpratham16/Vocal-Tambola/actions/runs/53264175214)
 
@@ -63,12 +92,13 @@ Only trial 1 passed the full p99 gate. Trials 2 and 3 verified all results but m
 
 ### 1,000-player start bursts
 
-Two consecutive runs of the same application after startup preflight passed the six p99 checks. Both completed 50 overlapping rooms in batches of ten with 20,000 phase events, 10,000 accepted answers and 1,000 reviews. The first needed one state read during polling and the second needed seven. Both used the smaller default application container. The six operation columns are p99 in milliseconds. The maximum covers all six operations. In the second run one receipt reached 213 ms.
+Three consecutive runs after startup preflight passed the six p99 checks. Each completed 50 overlapping rooms in batches of ten with 20,000 phase events, 10,000 accepted answers and 1,000 reviews. The runs needed one, seven and three state reads respectively during polling. All used the smaller default application container with one command per write and ungrouped presence. The six operation columns are p99 in milliseconds. The maximum covers all six operations. In the second run one receipt reached 213 ms.
 
 | Burst | Start | Scheduler | Signal | Clue | Receipt | Review | Maximum | Errors / discrepancies |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Run 53264175248](https://github.com/cpratham16/Vocal-Tambola/actions/runs/53264175248/job/164949745941) | 124 | 20 | 27 | 12 | 12 | 114 | 152 | 0 / 0 |
 | [Run 53264346934](https://github.com/cpratham16/Vocal-Tambola/actions/runs/53264346934/job/164950299385) | 142 | 28 | 103 | 80 | 37 | 165 | 213 | 0 / 0 |
+| [Run 53265374709](https://github.com/cpratham16/Vocal-Tambola/actions/runs/53265374709/job/164953520445) | 184 | 35 | 78 | 65 | 46 | 163 | 195 | 0 / 0 |
 
 #### Earlier burst trials
 

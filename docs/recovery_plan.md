@@ -19,7 +19,7 @@ The checklist below is the original acceptance plan. This table records the impl
 
 ### Multi-room follow-up
 
-A dedicated game start queue resolved the reproduced HTTP 503 BUSY burst. The [load report](load-testing.md) now includes repeated end-to-end HTTPS and WSS trials with up to 500 overlapping rooms of 40, plus separate 1,000-player burst and direct backend tests. It records both passing and failed trials. Keep the production cap conservative until the intended host passes repeated HTTPS, soak and reconnect tests.
+A dedicated game start queue resolved the reproduced HTTP 503 BUSY burst. The [load report](load-testing.md) now includes repeated end-to-end HTTPS and WSS trials with up to 500 overlapping rooms of 40, plus separate 1,000-player burst and direct backend tests. All three paced HTTPS trials on 3c51741 verified 200,000 answers each and passed the ten p99 checks. The highest p99 was 79 ms. The report preserves earlier failed trials. Keep the production cap conservative until the intended host passes repeated HTTPS, soak and reconnect tests.
 
 The [system and acceptance guide](system-testing.md) lists the automated release checks and the outstanding human pilot. The browser workflow exercises the built client through Caddy. The next release decision needs teacher and learner feedback, manual assistive technology checks and measurements on the intended deployment.
 
