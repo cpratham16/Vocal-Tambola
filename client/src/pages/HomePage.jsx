@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { levels } from '../services/practice'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { createSchema, joinSchema } from '../services/roomContract'
@@ -17,6 +18,7 @@ const selectCls = `${inputCls} cursor-pointer`
 
 export default function HomePage() {
     const navigate = useNavigate()
+    const suggested = useLocation().state?.suggested
     const setAuth = useAuthStore((s) => s.setAuth)
     const [params] = useSearchParams()
     const invite = params.get('join')?.toUpperCase()
@@ -28,7 +30,7 @@ export default function HomePage() {
         defaultValues: {
             hostDisplayName: '',
             maxPlayers: 30,
-            difficulty: 'MEDIUM',
+            difficulty: levels.includes(suggested) ? suggested : 'MEDIUM',
             questionCount: 20,
             timePerQuestion: 20,
             questionType: 'MIXED',
@@ -117,6 +119,7 @@ export default function HomePage() {
                                 )}
                             </div>
 
+                            {levels.includes(suggested) && <p className="text-sm">We selected {suggested.toLowerCase()} based on the last game. You can change it below.</p>}
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
                                     <label htmlFor="difficulty" className={labelCls}>Difficulty</label>

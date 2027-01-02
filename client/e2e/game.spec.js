@@ -149,7 +149,7 @@ test('play through two matches with reload, reconnection and removal', async ({ 
     Object.defineProperty(window,'speechSynthesis',{configurable:true,value:synth})
     window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } }
   })
-  await guest.evaluate(() => Object.defineProperty(window,'speechSynthesis',{configurable:true,value:undefined}))
+  await guest.addInitScript(() => Object.defineProperty(window,'speechSynthesis',{configurable:true,value:undefined}))
   const second = await create(page, 'New host', true)
   await expect(page.getByText(/Custom vocabulary ·/)).toBeVisible()
   expect(second).not.toBe(code)
@@ -186,6 +186,37 @@ test('play through two matches with reload, reconnection and removal', async ({ 
   await expect(page.getByText('0 correct · 0 wrong · 3 skipped')).toHaveCount(10)
   await accessible(page)
   await expect(standings(guest).filter({hasText:'New host'})).toHaveCount(1)
+  // Everyone skipped the second match. Start with two choices and build up.
+  const adaptive = guest.getByRole('region',{name:'Private practice'})
+  await adaptive.getByRole('button',{name:'Practice missed words (10)'}).click()
+  const choices = adaptive.getByRole('group',{name:'Answer choices'}).getByRole('button')
+  for (let i=0; i<10; i++) {
+    await expect(choices).toHaveCount([2,2,4,4,6,4,4,6,6,6][i])
+    const prompt = await adaptive.getByText(/^Synonym of /).innerText()
+    const answer = lesson.map(row => row.split('|')).find(([,clue]) => prompt === 'Synonym of ' + clue)[0]
+    if (i === 4) {
+      const wrong = (await choices.allTextContents()).find(word => word.trim() !== answer)
+      await adaptive.getByRole('button',{name:wrong.trim(),exact:true}).click()
+      await expect(adaptive.getByText('Answer · '+answer,{exact:true})).toBeVisible()
+    } else {
+      await adaptive.getByRole('button',{name:answer,exact:true}).click()
+      await expect(adaptive.getByText('Correct!',{exact:true})).toBeVisible()
+    }
+    await adaptive.getByRole('button',{name:i===9 ? 'See practice score' : 'Next word'}).click()
+  }
+  await expect(adaptive.getByText('Practice complete · 9 of 10 correct')).toBeVisible()
+  await expect(standings(guest).filter({hasText:'0 pts'})).toHaveCount(4)
+  await adaptive.getByLabel('Adaptive difficulty').uncheck()
+  await adaptive.getByRole('button',{name:'Practice again'}).click()
+  await expect(choices).toHaveCount(4)
+  await page.getByRole('button',{name:'Set up next class game'}).click()
+  await expect(page.getByLabel('Difficulty')).toHaveValue('MEDIUM')
+  await expect(page.getByLabel('Your Name')).toHaveValue('')
+  await expect(page.getByLabel('Use custom vocabulary')).not.toBeChecked()
+  await guest.getByRole('button',{name:'Set up my next game'}).click()
+  await expect(guest.getByLabel('Difficulty')).toHaveValue('MEDIUM')
+  await guest.getByLabel('Difficulty').selectOption('EASY')
+  await expect(guest.getByLabel('Difficulty')).toHaveValue('EASY')
   await guestContext.close()
 })
 

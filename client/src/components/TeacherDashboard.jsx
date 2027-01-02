@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { useParams } from 'react-router-dom'
 import api from '../services/api'
+import { nextDifficulty } from '../services/practice'
 import Button from './Button'
 
-export default function TeacherDashboard({ results }) {
+export default function TeacherDashboard({ results, level, setup }) {
   const { code } = useParams()
   const [report, setReport] = useState(null)
   const [status, setStatus] = useState('idle')
@@ -22,6 +23,7 @@ export default function TeacherDashboard({ results }) {
   const total = learners * rounds?.length
   const skipped = rounds?.reduce((n, r) => n + r.skipped, 0)
   const correct = rounds?.reduce((n, r) => n + r.correct, 0)
+  const suggested = nextDifficulty(level,correct,total)
   const focus = rounds?.filter(r => r.correct < learners).sort((a,b) => a.correct - b.correct).slice(0,3)
   return <section aria-label="Teacher dashboard" className="bg-white rounded-xl border-2 border-ink mt-5 p-4">
     <h2 className="font-bold text-2xl">Teacher dashboard</h2>
@@ -53,6 +55,8 @@ export default function TeacherDashboard({ results }) {
           <p className="text-sm">{r.correct} correct · {learners-r.correct-r.skipped} wrong · {r.skipped} skipped</p>
         </li>)}</ul>
       </details>
+      <p className="text-sm my-3">For the next class game, try {suggested.toLowerCase()} based on the class accuracy. You can change this before creating the room.</p>
+      <Button variant="ghost" className="h-auto min-h-11" onClick={() => setup(suggested)}>Set up next class game</Button>
     </>}
   </section>
 }

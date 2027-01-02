@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { useGameStore } from '../store/useGameStore'
 import { useAuthStore } from '../store/useAuthStore'
+import { nextDifficulty } from '../services/practice'
 import { usePronunciation } from '../components/Speech'
 import Practice from '../components/Practice'
 import TeacherDashboard from '../components/TeacherDashboard'
@@ -11,10 +12,16 @@ export default function ResultsPage() {
   const pronounce = usePronunciation()
   const navigate = useNavigate()
   const isHost = useRoomStore(s => s.isHost)
+  const level = useRoomStore(s => s.config.difficulty)
   const results = useGameStore(s => s.results)
   const { playerId, clearAuth } = useAuthStore()
   if (!results) return <p role="status">Retrieving results…</p>
   const { scores, attempts, grid, questions } = results
+  function setup(suggested) {
+    clearAuth()
+    navigate('/',{replace:true,state:{suggested}})
+  }
+  const personal = nextDifficulty(level,attempts.filter(a => a.correct).length,questions.length)
   const history = new Map(attempts.map(a => [a.round, a]))
   return <main className="max-w-2xl mx-auto px-4 py-8">
     <h1 className="text-4xl font-extrabold mb-6">Results</h1>
@@ -28,7 +35,7 @@ export default function ResultsPage() {
         <strong className="font-mono">{s.totalScore} pts</strong>
       </li>)}
     </ol>
-    {isHost && <TeacherDashboard results={results} />}
+    {isHost && <TeacherDashboard results={results} level={level} setup={setup} />}
     <Practice key={results.sessionId} results={results} />
     <h2 className="font-bold text-2xl mt-6 mb-3">Your board</h2>
     <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Your word board">
@@ -60,6 +67,10 @@ export default function ResultsPage() {
         </li>
       })}
     </ol>
-    <Button size="lg" onClick={() => { clearAuth(); navigate('/', { replace: true }) }}>Play Again</Button>
+    <div className="space-y-3">
+      <p className="text-sm">Based on your answers, try a new game on {personal.toLowerCase()}.</p>
+      <Button size="lg" variant="ghost" onClick={() => setup(personal)}>Set up my next game</Button>
+      <Button size="lg" onClick={() => setup()}>Play Again</Button>
+    </div>
   </main>
 }
