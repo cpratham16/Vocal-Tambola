@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
+import { ClueSpeech } from '../components/Speech'
 import GridCell from '../components/GridCell'
 import CountdownTimer from '../components/CountdownTimer'
 import QuestionBanner from '../components/QuestionBanner'
@@ -46,6 +47,7 @@ export default function GamePage() {
     </div>
     {active ? <CountdownTimer remaining={remaining} total={state.totalSec} /> :
       <p className="mt-4 font-mono">{phase === 'COUNTDOWN' ? 'Starting' : 'Next round'} in {remaining}s</p>}
+    <ClueSpeech active={active && connected && !syncError && remaining > 0} question={currentQuestion} round={currentRound} />
     <p role="status" className="py-3 text-sm font-semibold">
       {!connected || syncError ? 'Answers paused while reconnecting.' : myCell != null ? 'Answer saved' : pending ? 'Saving your answer…' :
         active && remaining ? 'Choose one word. Your first selection is final.' : 'Wait for the next clue.'}

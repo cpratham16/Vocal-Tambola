@@ -21,5 +21,9 @@ public class CreateRoomRequest {
     @Pattern(regexp = "SYNONYM|ANTONYM|MIXED")
     private String questionType;
 
+    @Size(max = 24000)
+    @lombok.ToString.Exclude
+    private String vocabulary;
+
     public void setHostDisplayName(String name) { hostDisplayName = name == null ? null : name.strip(); } // SYNONYM|ANTONYM|MIXED
 }

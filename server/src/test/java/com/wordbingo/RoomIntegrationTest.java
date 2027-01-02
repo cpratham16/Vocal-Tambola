@@ -132,6 +132,30 @@ class RoomIntegrationTest {
         assertThat(http.exchange(results,HttpMethod.GET,bearer(guest),String.class).getStatusCode().value()).isEqualTo(403);
     }
 
+    @Test void customWordsSurviveHandoverWithoutLeakingTheBank() {
+        var request = new java.util.HashMap<String,Object>(Map.of("hostDisplayName","Teacher",
+                "maxPlayers",20,"difficulty","HARD","questionCount",10,"timePerQuestion",10,"questionType","MIXED"));
+        request.put("vocabulary",VocabularyTest.list(9));
+        assertThat(http.postForEntity("/api/rooms", request,String.class).getStatusCode().value()).isEqualTo(400);
+        request.put("vocabulary",VocabularyTest.list(10));
+        var host = http.postForObject("/api/rooms",request,Map.class);
+        String code = host.get("roomCode").toString();
+        String path = "/api/rooms/"+code;
+        var deputy = http.postForObject(path+"/join",Map.of("displayName","Deputy"),Map.class);
+        var learner = http.postForObject(path+"/join",Map.of("displayName","Learner"),Map.class);
+        assertThat(http.exchange(path,HttpMethod.GET,bearer(learner),String.class).getBody())
+                .contains("\"customVocabulary\":true").doesNotContain("Wordaa","Clueaa","Meaning.","customBank");
+        presence.leave(code,java.util.UUID.fromString(host.get("playerId").toString()));
+        var room = rooms.markGameStarted(code,java.util.UUID.fromString(deputy.get("playerId").toString()));
+        games.initializeGame(room);
+        var match = store.get(code,false);
+        assertThat(match.cells()).contains("Wordaa","Wordaj");
+        assertThat(match.questions().get(0).clueWord()).isEqualTo("Clueaa");
+        assertThat(match.questions().get(1).clueType()).isEqualTo("ANTONYM");
+        assertThat(http.exchange("/api/game/"+code+"/state",HttpMethod.GET,bearer(learner),String.class)
+                .getBody()).doesNotContain("Clueaa","Meaning.","Example.","questions");
+    }
+
     @Test void onlyHostCanReadAggregateLearnerResultsAfterFinish() {
         var host = create();
         String code = host.get("roomCode").toString();

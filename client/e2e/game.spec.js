@@ -5,13 +5,37 @@ import AxeBuilder from '@axe-core/playwright'
 const board = page => page.getByRole('region', { name: 'Word board' }).getByRole('button')
 const standings = page => page.getByRole('list', { name: 'Scoreboard' }).getByRole('listitem')
 
-async function create(page, name) {
+const lesson = [
+  'swift|rapid|Moving quickly.|A swift fox ran past.',
+  'calm|peaceful|Free from worry.|The lake was calm.',
+  'small|tiny|Little in size.|A small bird sang.',
+  'glad|happy|Feeling pleasure.|I am glad to see you.',
+  'quiet|silent|Making little noise.|The hall was quiet.',
+  'brave|bold|Ready to face danger.|A brave child spoke.',
+  'large|big|Great in size.|A large bus arrived.',
+  'bright|shining|Giving off light.|A bright star rose.',
+  'clever|smart|Quick to understand.|The clever dog learned.',
+  'warm|mild|Slightly hot.|The tea was warm.',
+]
+
+async function create(page, name, custom = false) {
   await page.getByLabel('Your Name').fill(name)
   await page.getByLabel('Max Players').selectOption('40')
   await page.getByLabel('Difficulty').selectOption('HARD')
   await page.getByLabel('Questions').selectOption('10')
   await page.getByLabel('Timer (sec)').selectOption('10')
   await page.getByLabel('Question Type').selectOption('SYNONYM')
+  if (custom) {
+    await page.getByLabel('Use custom vocabulary').check()
+    await page.getByRole('textbox',{name:/Word .* Clue/}).fill(lesson[0])
+    await page.locator('form button[type="submit"]').click()
+    await expect(page.getByText(/Add exactly 10 rows/)).toBeVisible()
+    await page.getByLabel(/Import .txt/).setInputFiles({
+      name:'lesson.tsv', mimeType:'text/tab-separated-values',
+      buffer:Buffer.from(lesson.join('\r\n').replaceAll('|','\t'))
+    })
+    await expect(page.getByText(/10 rows ready/)).toBeVisible()
+  }
   await page.locator('form button[type="submit"]').click()
   await expect(page).toHaveURL(/\/lobby$/)
   return page.url().split('/').at(-2)
@@ -115,7 +139,19 @@ test('play through two matches with reload, reconnection and removal', async ({ 
   await page.getByText('Play Again').click()
   expect(await page.evaluate(() => sessionStorage.getItem('wordbingo.member') === null)).toBe(true)
   await guest.getByText('Play Again').click()
-  const second = await create(page, 'New host')
+  // Exercise the Web Speech contract in headless Chromium with a local test voice.
+  await page.evaluate(() => {
+    window.spoken = []
+    const synth = new EventTarget()
+    synth.getVoices = () => [{localService:true,lang:'en-US'}]
+    synth.cancel = () => {}
+    synth.speak = phrase => window.spoken.push(phrase.text)
+    Object.defineProperty(window,'speechSynthesis',{configurable:true,value:synth})
+    window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } }
+  })
+  await guest.evaluate(() => Object.defineProperty(window,'speechSynthesis',{configurable:true,value:undefined}))
+  const second = await create(page, 'New host', true)
+  await expect(page.getByText(/Custom vocabulary ·/)).toBeVisible()
   expect(second).not.toBe(code)
   await join(guest,second,'New guest')
   for (const displayName of ['Ann','Ben']) {
@@ -126,7 +162,22 @@ test('play through two matches with reload, reconnection and removal', async ({ 
   await page.getByRole('button',{name:'Start Game'}).click()
   await expect(board(page)).toHaveCount(20)
   await expect(board(page).first()).toHaveAttribute('aria-pressed','false')
+  await expect(guest.getByText(/Read-aloud needs/)).toBeVisible()
+  await expect(page.getByRole('heading',{name:'rapid',exact:true})).toBeVisible()
+  expect(await page.evaluate(() => window.spoken)).toEqual([])
+  await page.getByLabel('Read clues aloud').check()
+  await expect.poll(() => page.evaluate(() => window.spoken)).toEqual(['Find the synonym of rapid'])
+  await page.getByRole('button',{name:'Replay clue'}).click()
+  await expect.poll(() => page.evaluate(() => window.spoken.length)).toBe(2)
+  await expect(page.getByRole('heading',{name:'peaceful',exact:true})).toBeVisible({timeout:18000})
+  expect(await page.evaluate(() => window.spoken.at(-1))).toBe('Find the synonym of peaceful')
+  await page.getByLabel('Read clues aloud').uncheck()
   await expect(guest).toHaveURL(/\/results$/, {timeout:160000})
+  await page.getByRole('button',{name:'Pronounce swift',exact:true}).click()
+  expect(await page.evaluate(() => window.spoken)).toEqual([
+    'Find the synonym of rapid','Find the synonym of rapid','Find the synonym of peaceful','swift'
+  ])
+  await expect(guest.getByText('A swift fox ran past.',{exact:true})).toBeVisible()
   await expect(standings(page)).toHaveCount(4)
   await expect(standings(page).filter({hasText:'0 pts'})).toHaveCount(4)
   await page.getByRole('button',{name:'View class results'}).click()

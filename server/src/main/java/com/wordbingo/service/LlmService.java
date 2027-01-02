@@ -33,6 +33,51 @@ public class LlmService {
     public record WordBank(List<Question> questions, List<String> distractors) {}
     private record Response(WordBank content) {}
 
+    public WordBank forRoom(com.wordbingo.entity.Room room) {
+        if (room.getCustomBank() == null)
+            return generateWordBank(room.getDifficulty(),room.getQuestionCount(),room.getQuestionType());
+        // A teacher's list never goes to the provider or shared cache.
+        return validate(json.readValue(room.getCustomBank(),WordBank.class),
+                room.getQuestionCount(),room.getQuestionType());
+    }
+
+    public String encodeVocabulary(String text, String level, int count, String type) {
+        return json.writeValueAsString(custom(text,level,count,type,new Random()));
+    }
+
+    /** Preserve lesson order. Mixed lessons alternate, beginning with a synonym. */
+    public static WordBank custom(String text, String level, int count, String type, Random random) {
+        var lines = text.lines().map(String::strip).filter(line -> !line.isEmpty()).toList();
+        if (lines.size()!=count || text.length()>24000) throw new IllegalArgumentException("Wrong size");
+        var questions = new ArrayList<Question>();
+        var reserved = new HashSet<String>();
+        for (int i=0; i<count; i++) {
+            var fields = lines.get(i).split("[|\\t]",-1);
+            if (fields.length!=4) throw new IllegalArgumentException("Invalid vocabulary row");
+            Arrays.setAll(fields,j -> fields[j].strip());
+            for (String value : fields)
+                if (value.codePoints().anyMatch(Character::isISOControl))
+                    throw new IllegalArgumentException("Invalid control character");
+            String mode = "MIXED".equals(type) ? (i%2==0 ? "SYNONYM" : "ANTONYM") : type;
+            questions.add(new Question(i+1,mode,fields[1],fields[0],fields[2],fields[3]));
+            reserved.add(fields[0].toLowerCase(Locale.ROOT));
+            reserved.add(fields[1].toLowerCase(Locale.ROOT));
+        }
+        int extras = GridPolicy.forCount(count).size()-count;
+        var distractors = new ArrayList<String>();
+        // Prefer extras of the chosen difficulty, then fill any gaps from other levels.
+        for (String difficulty : new LinkedHashSet<>(List.of(level,"EASY","MEDIUM","HARD"))) {
+            var entries = new ArrayList<>(vocabulary.computeIfAbsent(difficulty,LlmService::loadVocabulary));
+            Collections.shuffle(entries,random);
+            for (var entry : entries) {
+                if (distractors.size()==extras) break;
+                if (reserved.add(entry[0].toLowerCase(Locale.ROOT))) distractors.add(entry[0]);
+            }
+            if (distractors.size()==extras) break;
+        }
+        return validate(new WordBank(questions,distractors),count,type);
+    }
+
     public WordBank generateWordBank(String difficulty, int count, String type) {
         if (token.isBlank()) {
             count("offline");

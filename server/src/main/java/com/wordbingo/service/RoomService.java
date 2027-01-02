@@ -22,6 +22,7 @@ import java.util.stream.Collectors;
 @Slf4j
 public class RoomService {
 
+    private final LlmService banks;
     private final ActivePresence activePresence;
     private final RoomRepository roomRepository;
     private final org.springframework.jdbc.core.JdbcTemplate db;
@@ -42,6 +43,15 @@ public class RoomService {
     @Transactional
     public Map<String, Object> createRoom(CreateRoomRequest req) {
         validate(req);
+        String customBank = null;
+        if (req.getVocabulary() != null) {
+            try {
+                customBank = banks.encodeVocabulary(req.getVocabulary(),req.getDifficulty(),
+                        req.getQuestionCount(),req.getQuestionType());
+            } catch (IllegalArgumentException invalid) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_VOCABULARY");
+            }
+        }
         // Sign before taking the global admission lock. The deferred host
         // constraint permits creating the room and its host in one statement.
         UUID host = UUID.randomUUID();
@@ -52,14 +62,14 @@ public class RoomService {
             int inserted = db.update("""
                 with created as (
                     insert into rooms(code,host_player_id,difficulty,max_players,question_count,
-                            time_per_question,question_type,expires_at)
-                    values (?,?,?,?,?,?,?,now()+? * interval '1 hour')
+                            time_per_question,question_type,expires_at,custom_bank)
+                    values (?,?,?,?,?,?,?,now()+? * interval '1 hour',?)
                     on conflict(code) do nothing returning id
                 )
                 insert into players(id,room_id,display_name,is_host)
                 select ?,id,?,true from created
                 """,code,host,req.getDifficulty(),req.getMaxPlayers(),req.getQuestionCount(),
-                    req.getTimePerQuestion(),req.getQuestionType(),expireHours,host,req.getHostDisplayName());
+                    req.getTimePerQuestion(),req.getQuestionType(),expireHours,customBank,host,req.getHostDisplayName());
             if (inserted == 1)
                 return Map.of("roomCode",code,"playerId",host.toString(),"isHost",true,"token",token);
             code = generateCode();
@@ -116,6 +126,7 @@ public class RoomService {
                 .failure(room.getFailure())
                 .sessionId(room.getAttemptId() == null ? null : room.getAttemptId().toString())
                 .difficulty(room.getDifficulty())
+                .customVocabulary(room.getCustomBank()!=null)
                 .questionCount(room.getQuestionCount())
                 .timePerQuestion(room.getTimePerQuestion())
                 .questionType(room.getQuestionType())
@@ -162,12 +173,12 @@ public class RoomService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_CODE");
         var rooms = db.query("""
             select id,host_player_id,status,expires_at,difficulty,max_players,question_count,
-                time_per_question,question_type from rooms where code=? for update
+                time_per_question,question_type,custom_bank from rooms where code=? for update
             """,(rs,n) -> Room.builder().id(rs.getObject(1,UUID.class)).code(code)
                 .hostPlayerId(rs.getObject(2,UUID.class)).status(rs.getString(3))
                 .expiresAt(rs.getTimestamp(4).toInstant()).difficulty(rs.getString(5))
                 .maxPlayers(rs.getShort(6)).questionCount(rs.getShort(7))
-                .timePerQuestion(rs.getShort(8)).questionType(rs.getString(9)).build(),code);
+                .timePerQuestion(rs.getShort(8)).questionType(rs.getString(9)).customBank(rs.getString(10)).build(),code);
         if (rooms.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND,"ROOM_NOT_FOUND");
         Room room = rooms.get(0);
         if ("EXPIRED".equals(room.getStatus()) ||

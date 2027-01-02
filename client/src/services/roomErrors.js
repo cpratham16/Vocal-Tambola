@@ -12,6 +12,7 @@ const messages = new Map([
   ['NOT_ENOUGH_PLAYERS', 'Wait for another player to join before starting.'],
   ['NOT_HOST', 'Only the host can start this game.'],
   ['ALREADY_STARTED', 'The game is already starting.'],
+  ['INVALID_VOCABULARY', 'Check the number of rows, word lengths and duplicate clues in your list.'],
   ['INVALID_INPUT', 'Check your name and room settings.'],
 ])
 

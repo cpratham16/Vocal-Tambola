@@ -12,6 +12,7 @@ public class RoomResponse {
     private String failure;
     private String sessionId;
     private String difficulty;
+    private boolean customVocabulary;
     private int questionCount;
     private int timePerQuestion;
     private String questionType;

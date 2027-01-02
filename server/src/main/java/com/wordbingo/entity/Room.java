@@ -28,6 +28,10 @@ public class Room {
     private UUID attemptId;
     private String failure;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name="custom_bank", columnDefinition="text")
+    private String customBank;
+
     @Builder.Default
     @Column(nullable = false, length = 10)
     private String status = "LOBBY"; // LOBBY | ACTIVE | FINISHED | EXPIRED

@@ -1,12 +1,14 @@
 import { useNavigate } from 'react-router-dom'
 import { useGameStore } from '../store/useGameStore'
 import { useAuthStore } from '../store/useAuthStore'
+import { usePronunciation } from '../components/Speech'
 import Practice from '../components/Practice'
 import TeacherDashboard from '../components/TeacherDashboard'
 import { useRoomStore } from '../store/useRoomStore'
 import Button from '../components/Button'
 
 export default function ResultsPage() {
+  const pronounce = usePronunciation()
   const navigate = useNavigate()
   const isHost = useRoomStore(s => s.isHost)
   const results = useGameStore(s => s.results)
@@ -50,6 +52,9 @@ export default function ResultsPage() {
         return <li key={q.round} className="bg-white border-2 border-ink rounded-lg p-4">
           <p className="font-mono text-sm">{q.round}. {q.clueType.toLowerCase()} of {q.clueWord}</p>
           <h3 className="text-xl font-bold">{q.answer}</h3>
+          {pronounce && <button className="min-h-11 text-sm underline font-bold" onClick={() => pronounce(q.answer)}>
+            Pronounce {q.answer}
+          </button>}
           <p>{q.definition}</p><p className="italic my-2">{q.example}</p>
           <p className="font-bold">{a?.correct ? 'Correct' : a?.selectedWord ? 'You chose ' + a.selectedWord : 'Skipped'} · {a?.points || 0} pts</p>
         </li>

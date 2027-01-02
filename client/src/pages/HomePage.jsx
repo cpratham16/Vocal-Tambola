@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { createSchema, joinSchema } from '../services/roomContract'
 import { ArrowRight, Hash } from 'lucide-react'
 import { roomError } from '../services/roomErrors'
+import { checkVocabulary } from '../services/vocabulary'
+import VocabularyEditor from '../components/VocabularyEditor'
 import Button from '../components/Button'
 import { roomService } from '../services/roomService'
 import { useAuthStore } from '../store/useAuthStore'
@@ -33,6 +35,10 @@ export default function HomePage() {
         },
     })
 
+    const [custom, setCustom] = useState(false)
+    const [vocabulary, setVocabulary] = useState('')
+    const [count, type] = useWatch({control:createForm.control, name:['questionCount','questionType']})
+
     const joinForm = useForm({
         resolver: zodResolver(joinSchema),
         defaultValues: { roomCode: /^[A-HJ-NP-Z2-9]{6}$/.test(invite) ? invite : '', displayName: '' },
@@ -41,7 +47,11 @@ export default function HomePage() {
     async function onCreateRoom(data) {
         try {
             setLoading(true)
-            const res = await roomService.createRoom(data)
+            if (custom && checkVocabulary(vocabulary, data.questionCount)) {
+                document.getElementById('vocabulary')?.focus()
+                return
+            }
+            const res = await roomService.createRoom(custom ? {...data, vocabulary} : data)
             setAuth({ roomCode: res.roomCode, token: res.token, playerId: res.playerId, displayName: data.hostDisplayName, isHost: true })
             navigate(`/room/${res.roomCode}/lobby`)
         } catch (err) {
@@ -154,6 +164,14 @@ export default function HomePage() {
                                 </select>
                             </div>
 
+                            <div className="rounded-lg border-2 border-rule p-3">
+                                <label className="flex items-center gap-2 font-semibold min-h-9">
+                                    <input className="h-5 w-5" type="checkbox" checked={custom}
+                                        onChange={e => setCustom(e.target.checked)} />
+                                    Use custom vocabulary
+                                </label>
+                                {custom && <VocabularyEditor text={vocabulary} onChange={setVocabulary} count={count} type={type} />}
+                            </div>
                             {createForm.formState.errors.root?.server && (
                                 <p role="alert" className="text-red-800 text-sm">{createForm.formState.errors.root.server.message}</p>
                             )}

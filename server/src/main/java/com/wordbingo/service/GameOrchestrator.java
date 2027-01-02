@@ -70,7 +70,7 @@ public class GameOrchestrator {
         long start = System.nanoTime();
         try {
             if (!control.isReady()) return;
-            var bank = banks.generateWordBank(room.getDifficulty(), room.getQuestionCount(), room.getQuestionType());
+            var bank = banks.forRoom(room);
             var grid = GridPolicy.forCount(room.getQuestionCount()).build(bank, new Random());
             long deadline = clock.millis() + 5000;
             if (!control.isReady() || !Boolean.TRUE.equals(tx.execute(t -> store.begin(room, grid, bank, deadline)))) return;

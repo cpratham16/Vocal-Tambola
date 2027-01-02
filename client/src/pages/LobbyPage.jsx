@@ -13,7 +13,7 @@ import { useGameStore } from '../store/useGameStore'
 export default function LobbyPage() {
     const { code } = useParams()
     const navigate = useNavigate()
-    const { players, isHost, config, status, failure, removePlayer } = useRoomStore()
+    const { players, isHost, config, customVocabulary, status, failure, removePlayer } = useRoomStore()
     const { playerId, clearAuth } = useAuthStore()
     const connected = useGameStore(s => s.connected)
     const [starting, setStarting] = useState(false)
@@ -79,6 +79,7 @@ export default function LobbyPage() {
                 {!preparing && <RoomInvite code={code} />}
             </div>
 
+            {customVocabulary && <p className="mb-3 font-bold">Custom vocabulary · Teacher’s list</p>}
             {/* Config Summary */}
             <div className="grid grid-cols-3 gap-1 sm:gap-2 mb-5">
                 {[

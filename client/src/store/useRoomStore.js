@@ -2,6 +2,7 @@ import { create } from 'zustand'
 
 export const useRoomStore = create((set) => ({
     roomCode: null,
+    customVocabulary: false,
     players: [],
     isHost: false,
     config: {
@@ -24,6 +25,7 @@ export const useRoomStore = create((set) => ({
             questionType: room.questionType,
             maxPlayers: room.maxPlayers,
         },
+        customVocabulary: Boolean(room.customVocabulary),
         failure: room.failure,
         status: room.status || 'LOBBY',
     }),
@@ -40,6 +42,7 @@ export const useRoomStore = create((set) => ({
 
     reset: () => set({
         roomCode: null,
+        customVocabulary: false,
         players: [],
         isHost: false,
         status: 'LOBBY',
