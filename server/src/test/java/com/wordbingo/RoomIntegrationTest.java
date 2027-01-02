@@ -193,6 +193,21 @@ class RoomIntegrationTest {
                 .getStatusCode().value()).isEqualTo(403);
     }
 
+    @Test void staleLobbySweepTransfersOwnershipAndPreservesRecentPlayers() {
+        var host = create();
+        String code = host.get("roomCode").toString();
+        var hostId = java.util.UUID.fromString(host.get("playerId").toString());
+        var guest = http.postForObject("/api/rooms/"+code+"/join",Map.of("displayName","Guest"),Map.class);
+        var guestId = java.util.UUID.fromString(guest.get("playerId").toString());
+        db.update("update players set last_seen_at=now()-interval '65 seconds' where id=?",hostId);
+        presence.clean();
+        var path = "/api/rooms/"+code+"/presence";
+        assertThat(http.postForEntity(path,bearer(host),Map.class).getStatusCode().value()).isEqualTo(403);
+        assertThat(http.postForEntity(path,bearer(guest),Map.class).getBody().get("playerCount")).isEqualTo(1);
+        assertThat(db.queryForObject("select host_player_id from rooms where code=?",
+                java.util.UUID.class,code)).isEqualTo(guestId);
+    }
+
     @Test void rolledBackCountdownDoesNotPublishPresence() {
         var host = create();
         String code = host.get("roomCode").toString();

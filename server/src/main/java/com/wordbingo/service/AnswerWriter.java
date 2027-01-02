@@ -19,7 +19,9 @@ import java.util.concurrent.*;
 public class AnswerWriter {
     private record Pending(Submission item, CompletableFuture<Receipt> result) {}
     private final BlockingQueue<Pending> pending = new ArrayBlockingQueue<>(2048);
-    private final ScheduledExecutorService writers = Executors.newScheduledThreadPool(5);
+    private static final int WRITERS = 3;
+    private static final int FLUSH_MS = 24;
+    private final ScheduledExecutorService writers = Executors.newScheduledThreadPool(WRITERS);
     private final GameOrchestrator games;
     private final GameStore store;
     private final GameControl control;
@@ -31,8 +33,9 @@ public class AnswerWriter {
     @PostConstruct
     void start() {
         if (!enabled) return;
-        for (int i=0; i<5; i++)
-            writers.scheduleWithFixedDelay(this::flush,i*3L,15,TimeUnit.MILLISECONDS);
+        // Stagger commits so independent submissions share a statement under load.
+        for (int i=0; i<WRITERS; i++)
+            writers.scheduleWithFixedDelay(this::flush,i*FLUSH_MS/WRITERS,FLUSH_MS,TimeUnit.MILLISECONDS);
     }
 
     public CompletableFuture<Receipt> submit(String code, UUID player, Answer answer) {

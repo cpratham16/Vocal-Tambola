@@ -111,9 +111,12 @@ public class PresenceService {
         if (!control.isReady()) return;
         db.update("update rooms set status='EXPIRED' where status in ('LOBBY','FINISHED') and expires_at<=now()");
         var stale = db.queryForList("""
-            select r.code,p.id from rooms r join players p on r.id=p.room_id
-            where r.status='LOBBY' and not p.is_kicked and p.last_seen_at<now()-interval '60 seconds'
-            order by r.code limit 200
+            select r.code,p.id from rooms r
+            cross join lateral (
+                select id from players where room_id=r.id and not is_kicked
+                    and last_seen_at<now()-interval '60 seconds' limit 200
+            ) p
+            where r.status='LOBBY' order by r.code limit 200
             """);
         for (var p : stale) remove((String)p.get("code"), (UUID)p.get("id"),true);
     }

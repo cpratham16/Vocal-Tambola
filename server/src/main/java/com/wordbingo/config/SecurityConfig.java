@@ -4,6 +4,7 @@ import jakarta.servlet.*;
 import jakarta.servlet.http.*;
 import java.io.IOException;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.*;
 import org.springframework.http.HttpMethod;
@@ -18,6 +19,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Configuration
 public class SecurityConfig {
+    private static final Pattern JOIN = Pattern.compile("/api/rooms/[A-Za-z0-9]{6}/join");
+    private static final Pattern PRESENCE = Pattern.compile("/api/rooms/[A-Za-z0-9]{6}/presence");
+    private static final Pattern RESULTS = Pattern.compile("/api/game/[A-Za-z0-9]{6}/results");
+
     @Bean
     SecurityFilterChain filterChain(HttpSecurity http, Membership membership, RateLimits limits, com.wordbingo.service.GameControl control,
             @Value("${app.creates-per-minute:30}") int creates,
@@ -43,7 +48,7 @@ public class SecurityConfig {
                         return;
                     }
                     boolean create = path.equals("/api/rooms");
-                    boolean join = path.matches("/api/rooms/[A-Za-z0-9]{6}/join");
+                    boolean join = JOIN.matcher(path).matches();
                     if ("POST".equals(req.getMethod()) && (create || join)) {
                         if (!limits.allow(req.getRemoteAddr() + (create ? ":create" : ":join"), create ? creates : joins)) {
                             fail(res, 429, "TOO_MANY_REQUESTS");
@@ -53,12 +58,12 @@ public class SecurityConfig {
                         Membership.Member member;
                         try {
                             String auth = req.getHeader("Authorization");
-                            // Only these two exact routes check live membership, removal and
-                            // expiry in the same database statement as the response data.
+                            // Presence checks the committed roster or database. Results
+                            // check live membership together with the caller's attempts.
                             boolean checksMember = ("POST".equals(req.getMethod()) &&
-                                    path.matches("/api/rooms/[A-Za-z0-9]{6}/presence")) ||
+                                    PRESENCE.matcher(path).matches()) ||
                                     ("GET".equals(req.getMethod()) &&
-                                    path.matches("/api/game/[A-Za-z0-9]{6}/results"));
+                                    RESULTS.matcher(path).matches());
                             member = checksMember ? membership.verifyToken(auth) : membership.authenticate(auth);
                         } catch (ResponseStatusException e) {
                             fail(res, e.getStatusCode().value(), "ACCESS_DENIED");

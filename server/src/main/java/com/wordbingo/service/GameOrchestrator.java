@@ -29,9 +29,26 @@ public class GameOrchestrator {
     private final GameControl control;
     private final io.micrometer.core.instrument.MeterRegistry metrics;
 
+    // Check packaged fallback banks and countdown serialization before accepting
+    // the first classroom. No provider call, database write or broker publication.
+    private void checkOfflineStart() {
+        var rng = new Random(0);
+        for (var level : List.of("EASY", "MEDIUM", "HARD")) {
+            var bank = LlmService.offline(level, 30, "MIXED", rng);
+            var grid = GridPolicy.forCount(30).build(bank, rng);
+            store.encode(bank.questions());
+            store.encode(grid);
+            var countdown = new Countdown("GAME_STARTING", new UUID(0,0), 1, "COUNTDOWN",
+                    0, 5000, 0, 10, bank.questions().size(), grid);
+            if (broker.getMessageConverter().toMessage(countdown, null) == null)
+                throw new IllegalStateException("No countdown message converter");
+        }
+    }
+
     // Single-instance policy. Never silently continue a round across process failure.
     @EventListener(ApplicationReadyEvent.class)
     public void recover() {
+        checkOfflineStart();
         control.acquire();
         tx.executeWithoutResult(t -> {
             // Only lobbies need durable presence. Give interrupted players the

@@ -71,6 +71,8 @@ public class LlmService {
         return bank;
     }
 
+    private static final java.util.regex.Pattern CLUE = java.util.regex.Pattern.compile("[A-Za-z][A-Za-z '-]{0,49}");
+    private static final java.util.regex.Pattern CELL = java.util.regex.Pattern.compile("[A-Za-z][A-Za-z'-]{0,29}");
     private static final Map<String,List<String[]>> vocabulary = new java.util.concurrent.ConcurrentHashMap<>();
 
     private static List<String[]> loadVocabulary(String difficulty) {
@@ -108,7 +110,7 @@ public class LlmService {
             if (q.round() != i+1 || !Set.of("SYNONYM", "ANTONYM").contains(q.clueType())
                     || !(type.equals("MIXED") || type.equals(q.clueType()))
                     || !clues.add(q.clueWord().toLowerCase(Locale.ROOT))
-                    || !q.clueWord().matches("[A-Za-z][A-Za-z '-]{0,49}")
+                    || !CLUE.matcher(q.clueWord()).matches()
                     || q.definition().isBlank() || q.example().isBlank()
                     || q.definition().length() > 300 || q.example().length() > 300)
                 throw new IllegalArgumentException("Invalid question");
@@ -122,7 +124,7 @@ public class LlmService {
     }
 
     private static void addWord(Set<String> words, String word) {
-        if (!word.matches("[A-Za-z][A-Za-z'-]{0,29}") || !words.add(word.toLowerCase(Locale.ROOT)))
+        if (!CELL.matcher(word).matches() || !words.add(word.toLowerCase(Locale.ROOT)))
             throw new IllegalArgumentException("Duplicate or invalid cell");
     }
 }

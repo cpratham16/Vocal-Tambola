@@ -22,7 +22,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      - name: Measure 500 overlapping rooms with paced TLS admission and active heartbeats
+      - name: Measure 500 overlapping rooms with paced TLS admission and batched writes
         shell: bash
         run: |
           nproc
