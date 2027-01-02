@@ -112,7 +112,8 @@ test('classroom capacity, zoom, clipboard fallback and host handover', async ({p
   const overflow = await request.post('/api/rooms/' + code + '/join',{data:{displayName:'Extra'}})
   expect(overflow.status()).toBe(409)
   await expect(page.getByText('40 / 40 players')).toBeVisible()
-  const waiting = await browser.newPage({viewport:{width:375,height:720}})
+  const waitingContext = await browser.newContext({viewport:{width:375,height:720}})
+  const waiting = await waitingContext.newPage()
   await waiting.goto('/')
   await waiting.getByRole('button', {name:'Join Room'}).click()
   await waiting.getByLabel('Room Code').fill(code)
@@ -132,7 +133,7 @@ test('classroom capacity, zoom, clipboard fallback and host handover', async ({p
   await expect(waiting.getByText('Waiting for host', {exact:false})).toBeVisible()
   await expect(guest.getByText('40 / 40 players')).toBeVisible()
   await expect(guest.getByText('Late learner', {exact:true})).toBeVisible()
-  await waiting.close()
+  await waitingContext.close()
   await guest.close()
 })
 

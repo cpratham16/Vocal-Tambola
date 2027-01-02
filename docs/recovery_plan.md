@@ -12,14 +12,16 @@ The checklist below is the original acceptance plan. This table records the impl
 | R1 | Room-specific authorization, cross-room and invalid frame tests, immediate socket revocation, shared-IP limits, serialized last seat and double start | Verify limits with the pilot network topology |
 | R2 | Offline vocabulary, 45 configurations × 20 seeds, optional adapter with HTTP provider and cache fault tests | Human editorial review and optional live provider cost validation |
 | R3 | Single-owner PostgreSQL guard, fenced starts, timed phases, parallel answers with idempotent retries, interruption recovery | Distributed failover and crash-safe active game resume remain outside this single-host release |
-| R4 | Rankings, Bingo, committed review, expiry and scheduled deletion. A PostgreSQL 17 restore preserved two games, four scores and 40 turns. The Docker rehearsal restores a PostgreSQL 15 copy including 40 simultaneous answers | Verify backups on the actual host |
+| R4 | Rankings, Bingo, committed review, expiry and scheduled deletion. A PostgreSQL 17 restore preserved two games, four scores and 40 turns. The Docker rehearsal restores a PostgreSQL 15 copy including 40 simultaneous answers | A populated [V1–V6 upgrade rehearsal](system-testing.md#populated-schema-upgrade) preserved counts and point totals. Verify backups on the actual host |
 | R5 | Reconciliation, reload, offline recovery, removal during play, handover and replay through two real ten-round matches | Monitor reconnects during a hosted pilot |
 | R6 | Local fonts, form errors, keyboard, axe, 320/375 px views, landscape, simulated 200% zoom, clipboard fallback and a 40-person lobby | Manual assistive technology and physical device pass |
 | R7 | [Single-host release](production.md), local TLS and WSS, private metrics, admission, drain, restart, restore and 24-hour production retention after expiry | Public domain and certificate, monitored pilot, rollback on the target host and higher concurrency gates in the [load report](load-testing.md) |
 
 ### Multi-room follow-up
 
-The [load report](load-testing.md) records the R7 results on 5f73770. A dedicated game start queue resolved the reproduced HTTP 503 BUSY burst. Through Caddy, 50 rooms of 20 started in batches of ten with 10,000 verified answers. The private backend completed 500 overlapping rooms of 40 with 400,000 phase events and 200,000 verified receipts. Backend p99s were 26 ms for round signals, 8 ms for usable clues and 35 ms for receipts. All six measured operations in both runs stayed under 200 ms. Earlier shared-runner trials missed that target. The 20,000-player test used higher resource limits and bypassed TLS. The production cap remains conservative until the intended host passes repeated HTTPS, soak and reconnect tests.
+A dedicated game start queue resolved the reproduced HTTP 503 BUSY burst. The [load report](load-testing.md) now includes repeated end-to-end HTTPS and WSS trials with up to 500 overlapping rooms of 40, plus separate 1,000-player burst and direct backend tests. It records both passing and failed trials. Keep the production cap conservative until the intended host passes repeated HTTPS, soak and reconnect tests.
+
+The [system and acceptance guide](system-testing.md) lists the automated release checks and the outstanding human pilot. The browser workflow exercises the built client through Caddy. The next release decision needs teacher and learner feedback, manual assistive technology checks and measurements on the intended deployment.
 
 ### Earlier single-room measurement
 

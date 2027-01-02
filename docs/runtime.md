@@ -6,6 +6,8 @@ This document describes the recovery implementation. The March PRD and draft imp
 
 Create and join return a bearer token, roomCode, playerId and isHost. A token identifies a player by subject in one room. Use it in the Authorization header on protected HTTP requests and the STOMP CONNECT frame. Do not put credentials in URLs. Server membership overrides cached flags. Tokens live for two hours by default. A presence request near expiry can return a replacement token.
 
+With one application owner, active presence reads may use a committed set of player IDs and a shared snapshot of the status, session ID, revision and player count. The filter still verifies the token on each call. The service publishes only after commit, evicts the entire room under the lock on removal, and clears it at game end. Missing entries and token renewal go to PostgreSQL. Private answers and review permissions are checked in the database. Any future out-of-process moderation or second owner must invalidate these entries or disable this optimization.
+
 ## Room operations
 
 | Request | Result |

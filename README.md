@@ -34,8 +34,10 @@ For local AI generation, provide the same random `BANK_TOKEN` to Spring and the 
 - Word-bank adapter — `cd mcp-server`, `npm ci`, `npm test`. It reads local configuration with dotenv. Groq is optional.
 - Backend — `mvn -f server/pom.xml verify`. For database tests set `RUN_DB_TESTS=true` and provide a disposable PostgreSQL database and the environment above. Never point tests at shared data.
 - Load tests — see [multi-room results and test commands](docs/load-testing.md). With Docker running, use `node scripts/load-rooms.mjs 50 20 3000 --poll --batch=10` from the project root for the CI scenario.
-- [Measured performance](docs/load-testing.md#validated-runs-on-5f73770) — 1,000 synthetic players through Caddy and 20,000 on the private backend. The default admission limit remains one classroom.
+- [Measured performance](docs/load-testing.md#https-scale-test) — 1,000-player bursts and 20,000-player paced trials through Caddy, with separate direct backend measurements. The default admission limit remains one classroom.
 - High-density test — the [Backend scale workflow](.github/workflows/scale.yml) runs `node scripts/load-direct.mjs 500 40` and checks p99 latency. This private backend benchmark uses a larger [optional configuration](docs/production.md#optional-high-density-configuration) and bypasses TLS.
 - Publication — `node scripts/check-index.mjs` inspects staged paths and compares sensitive local configuration values without printing them. Also scan the commit range with Gitleaks before pushing.
+
+For end-to-end HTTPS and WSS testing on disposable infrastructure, run the [HTTPS scale workflow](.github/workflows/https-scale.yml). The [system test and acceptance guide](docs/system-testing.md) covers real browser journeys, supervised UAT and suggested features.
 
 The March planning documents describe the original goals. See [recovery plan](docs/recovery_plan.md) for proposed changes.
