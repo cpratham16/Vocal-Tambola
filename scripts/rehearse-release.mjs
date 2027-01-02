@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { writeFileSync, unlinkSync } from 'node:fs'
+import { readFileSync, writeFileSync, unlinkSync } from 'node:fs'
 import { withStack } from './isolated-stack.mjs'
 
 // Exercise the raw STOMP endpoint behind the same TLS proxy used by SockJS.
@@ -55,12 +55,17 @@ await withStack(async ({compose, db, sql, call, eventually, marker}) => {
   const metrics = compose('exec','-T','app','wget','-qO-','http://127.0.0.1:9090/actuator/prometheus')
   assert.ok(metrics.includes('game_rooms_active'))
   console.log('Verified trusted local TLS, SPA, headers, health, socket discovery, private metrics and DB role')
-  const host = await create()
+  const vocabulary = readFileSync(new URL('../client/public/synonyms.tsv',import.meta.url),'utf8')
+  await call('/api/rooms',400,{...settings,vocabulary:'missing fields'})
+  const host = JSON.parse((await call('/api/rooms',201,{...settings,vocabulary})).text)
   const other = await create()
   await call('/api/rooms',503,settings)
   const path = '/api/rooms/' + host.roomCode
   const gamePath = '/api/game/' + host.roomCode
   await call(path,401)
+  await call(gamePath+'/insights',401)
+  await call(gamePath+'/insights',403,null,other.token)
+  await call(gamePath+'/insights',409,null,host.token)
   await call(gamePath+'/results',401)
   await call(path,403,null,other.token)
   await call(gamePath+'/results',403,null,other.token)
@@ -72,7 +77,11 @@ await withStack(async ({compose, db, sql, call, eventually, marker}) => {
   }
   await call(path+'/join',409,{displayName:'Extra'})
   await call(path+'/start',403,{},members[1].token)
-  assert.equal(JSON.parse((await call(path,200,null,host.token)).text).status,'LOBBY')
+  const lobby = await call(path,200,null,members[1].token)
+  assert.equal(JSON.parse(lobby.text).status,'LOBBY')
+  assert.equal(JSON.parse(lobby.text).customVocabulary,true)
+  assert.doesNotMatch(lobby.text,/swift|rapid|Moving quickly|customBank/)
+  await call(gamePath+'/insights',403,null,members[1].token)
   const clients = members.map(member => connect(member,host.roomCode))
   await eventually(function connected() {
     assert.ok(!clients.some(c => c.failed),'WSS connection failed')
@@ -108,6 +117,8 @@ await withStack(async ({compose, db, sql, call, eventually, marker}) => {
   assert.equal(sql('select count(distinct player_id) from player_responses'),'40')
   const privateState = JSON.parse((await call(gamePath+'/state',200,null,members[1].token)).text)
   assert.equal(privateState.myCell,0)
+  assert.deepEqual(privateState.currentQuestion,{clueType:'SYNONYM',clueWord:'rapid'})
+  assert.ok(privateState.grid.flat().includes('swift'))
   assert.ok(!('answer' in privateState.currentQuestion))
   assert.ok(!('attempts' in privateState || 'scores' in privateState || 'questions' in privateState))
   clients.forEach(c => c.socket.close())
@@ -120,6 +131,7 @@ await withStack(async ({compose, db, sql, call, eventually, marker}) => {
   const room = JSON.parse((await call(path,200,null,host.token)).text)
   assert.equal(room.status,'LOBBY')
   assert.equal(room.failure,'INTERRUPTED')
+  assert.equal(room.customVocabulary,true)
   assert.equal(sql("select count(*) from game_sessions where phase='ABORTED'"),'1')
   unlinkSync(marker)
   db('pg_dump','-U','bootstrap','-Fc','-d','wordbingo','-f','/tmp/drill.dump')
@@ -129,11 +141,17 @@ await withStack(async ({compose, db, sql, call, eventually, marker}) => {
     const query = 'select count(*) from '+table
     assert.equal(sql(query,'drill'),sql(query))
   }
+  const bankCount = "select count(*) from rooms where custom_bank is not null and custom_bank::jsonb->'questions'->0->>'answer'='swift'"
+  assert.equal(sql(bankCount,'drill'),'1')
+  console.log('Verified custom lesson validation, access, interruption and restore')
   console.log('Verified admission limits, drain, interruption recovery and PostgreSQL restore')
   sql("update rooms set status='EXPIRED', expires_at=now()-interval '23 hours'")
-  sql("update rooms set expires_at=now()-interval '25 hours' where id=(select id from rooms limit 1)")
+  sql("update rooms set expires_at=now()-interval '25 hours' where custom_bank is not null")
   await eventually(function purge() { return sql('select count(*) from rooms') === '1' })
   assert.equal(sql("select count(*) from rooms where expires_at > now()-interval '24 hours'"),'1')
+  assert.equal(sql('select count(*) from rooms where custom_bank is not null'),'0')
+  assert.equal(sql('select count(*) from game_sessions'),'0')
+  await call(gamePath+'/insights',403,null,host.token)
   console.log('Verified scheduled 24-hour retention in production configuration')
   // Restart only this synthetic database. The lost advisory lock must force a fresh owner.
   const appId = compose('ps','-q','app')

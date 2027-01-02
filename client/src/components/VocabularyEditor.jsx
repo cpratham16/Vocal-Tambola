@@ -23,6 +23,7 @@ export default function VocabularyEditor({text, onChange, count, type}) {
       {' '}{type === 'MIXED' ? 'Use synonyms on odd rows and antonyms on even rows.' :
         type === 'SYNONYM' ? 'Use a synonym for each clue.' : 'Use an antonym for each clue.'}
       {' '}Difficulty sets the extra board words.</p>
+    <a className="block underline font-semibold py-2" href="/synonyms.tsv" download>Download a 10-word synonym example</a>
     <label htmlFor="vocabulary" className="font-bold block">Word | Clue | Definition | Example</label>
     <textarea id="vocabulary" value={text} onChange={e => { setFileError(''); onChange(e.target.value) }}
       aria-describedby="vocabulary-help vocabulary-check" aria-invalid={Boolean(issue)}

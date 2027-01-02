@@ -1,22 +1,13 @@
 import { expect, test } from '@playwright/test'
+import { readFileSync } from 'node:fs'
 import jsQR from 'jsqr'
 import AxeBuilder from '@axe-core/playwright'
 
 const board = page => page.getByRole('region', { name: 'Word board' }).getByRole('button')
 const standings = page => page.getByRole('list', { name: 'Scoreboard' }).getByRole('listitem')
 
-const lesson = [
-  'swift|rapid|Moving quickly.|A swift fox ran past.',
-  'calm|peaceful|Free from worry.|The lake was calm.',
-  'small|tiny|Little in size.|A small bird sang.',
-  'glad|happy|Feeling pleasure.|I am glad to see you.',
-  'quiet|silent|Making little noise.|The hall was quiet.',
-  'brave|bold|Ready to face danger.|A brave child spoke.',
-  'large|big|Great in size.|A large bus arrived.',
-  'bright|shining|Giving off light.|A bright star rose.',
-  'clever|smart|Quick to understand.|The clever dog learned.',
-  'warm|mild|Slightly hot.|The tea was warm.',
-]
+const lesson = readFileSync(new URL('../public/synonyms.tsv',import.meta.url),'utf8')
+  .trim().replaceAll('\t','|').split(/\r?\n/)
 
 async function create(page, name, custom = false) {
   await page.getByLabel('Your Name').fill(name)
@@ -296,6 +287,22 @@ test('separate classrooms isolate rosters, controls and saved links', async ({br
     await student.close()
     await other.close()
   }
+})
+
+test('invite requires explicit membership and an expired code grants no access', async ({page,request}) => {
+  await page.goto('/?join=bad')
+  await expect(page.getByLabel('Room Code')).toHaveValue('')
+  await page.goto('/')
+  const code = await create(page,'Last host')
+  await page.getByRole('button',{name:'Leave',exact:true}).click()
+  await expect(page.getByLabel('Your Name')).toBeVisible()
+  await page.goto('/?join='+code.toLowerCase())
+  await expect(page.getByLabel('Room Code')).toHaveValue(code)
+  await page.getByLabel('Your Name').fill('Learner')
+  await page.locator('form button[type="submit"]').click()
+  await expect(page.getByRole('alert')).toContainText('expired')
+  expect(await page.evaluate(() => sessionStorage.getItem('wordbingo.member') === null)).toBe(true)
+  expect((await request.get('/api/game/'+code+'/insights')).status()).toBe(401)
 })
 
 test('home form supports keyboard input and accessible errors', async ({page}) => {

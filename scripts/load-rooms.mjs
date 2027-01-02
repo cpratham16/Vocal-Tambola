@@ -1,5 +1,6 @@
 // Synthetic players, always in a new loopback-only release stack. No external target option.
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -12,9 +13,12 @@ assert.ok(Number.isInteger(rooms) && rooms > 0 && rooms <= 500 && [20,40].includ
   && Number.isInteger(spread) && spread >= 0 && spread <= 5000,
   'Usage: node scripts/load-rooms.mjs <1-500 rooms> <20 or 40 players> [answer spread in ms, 0-5000]')
 const options = process.argv.slice(5)
+const lessons = options.includes('--lessons')
+const lesson = lessons && readFileSync(new URL('../client/public/synonyms.tsv',import.meta.url),'utf8')
+  .trim().split(/\r?\n/).map(line => line.split('\t'))
 const reconcile = options.includes('--poll')
 const batch = Number(options.find(option => option.startsWith('--batch='))?.slice(8) ?? rooms)
-assert.ok(options.every(option => option === '--poll' || /^--batch=\d+$/.test(option))
+assert.ok(options.every(option => option === '--poll' || option === '--lessons' || /^--batch=\d+$/.test(option))
   && Number.isInteger(batch) && batch > 0 && batch <= rooms, 'Invalid polling option or batch size')
 const rounds = 10
 const total = rooms * players
@@ -108,6 +112,7 @@ await withStack(async ({call,compose,sql}) => {
       activeRooms.add(group.code)
       peakRooms = Math.max(peakRooms, activeRooms.size)
       c.session = event.sessionId
+      if (lessons) group.session ??= c.session
       c.revision = event.revision
       const state = event.grid ? event : await json(gamePath+'/state',200,null,token)
       assert.ok(state.grid.flat().length === 20 && !state.questions && !state.myCell, 'Invalid countdown payload')
@@ -137,6 +142,15 @@ await withStack(async ({call,compose,sql}) => {
           a.round !== i+1 || a.cellIndex !== c.picks[i] || a.correct !== (grid[a.cellIndex] === result.questions[i].answer)) ||
         own.correctCount !== correct.length || own.totalScore !== expected ||
         own.rank !== 1+result.scores.filter(s => s.totalScore > own.totalScore).length) counts.discrepancies++
+      if (lessons) {
+        assert.equal(result.questions.length,rounds)
+        for (const [i,q] of result.questions.entries()) {
+          const [answer,clue,definition,example] = group.lesson[i]
+          assert.deepEqual([q.answer,q.clueWord,q.definition,q.example],[answer,clue,definition,example])
+          if (c.playerId !== group.members[0].playerId && grid[c.picks[i]] === answer)
+            group.expected[i].correct++
+        }
+      }
       counts.finished++
       return
     }
@@ -158,6 +172,9 @@ await withStack(async ({call,compose,sql}) => {
     assert.ok(phase.currentQuestion?.clueWord && !phase.currentQuestion.answer && !c.pending && phase.currentRound === c.picks.length+1,'Invalid clue or lost receipt')
     samples.clue.push(Date.now()-(phase.deadline-10000))
     const round = phase.currentRound
+    if (lessons) assert.deepEqual(phase.currentQuestion, {
+      clueType:'SYNONYM',clueWord:group.lesson[round-1][1]
+    })
     const cellIndex = (round * 7 + c.index) % 20
     c.picks.push(cellIndex)
     await sleep((c.index*977 + round*353) % (spread+1))
@@ -190,7 +207,14 @@ await withStack(async ({call,compose,sql}) => {
   }
   async function launch(cohort) {
     await pool(cohort,12,async group => {
-      const host = await json('/api/rooms',201,settings)
+      const options = {...settings}
+      if (lessons) {
+        // Rotate the lesson so a misrouted question cannot pass a value check.
+        group.lesson = lesson.map((_,i) => lesson[(group.index+i)%rounds])
+        options.vocabulary = group.lesson.map(fields => fields.join('\t')).join('\n')
+        group.expected = group.lesson.map((_,i) => ({round:i+1,correct:0,skipped:0}))
+      }
+      const host = await json('/api/rooms',201,options)
       group.code = host.roomCode
       group.roomPath = '/api/rooms/'+group.code
       group.gamePath = '/api/game/'+group.code
@@ -224,6 +248,17 @@ await withStack(async ({call,compose,sql}) => {
     assert.equal(counts.discrepancies,0)
     assert.equal(sql('select count(*) from player_responses where command_id is not null'),String(total*rounds))
     assert.equal(sql('select count(*) from player_scores where rank is not null'),String(total))
+    if (lessons) {
+      await pool(groups,10,async group => {
+        const path = group.gamePath+'/insights'
+        const report = await json(path,200,null,group.members[0].token)
+        assert.deepEqual(report,{sessionId:group.session,suppressed:false,learners:players-1,rounds:group.expected})
+        await call(path,403,null,group.members[1].token)
+        if (rooms > 1) await call(path,403,null,groups[(group.index+1)%rooms].members[0].token)
+      })
+      if (failure) throw failure
+      console.log('Verified custom lessons and host reports for',rooms,'rooms and',total,'players')
+    }
     console.log('PASS')
   } finally {
     closing = true
@@ -233,7 +268,7 @@ await withStack(async ({call,compose,sql}) => {
       clearTimeout(client.timer)
       client.socket.close()
     }
-    console.log('Report',JSON.stringify({rooms,players,spread,reconcile,batch,peakRooms,counts,usage,
+    console.log('Report',JSON.stringify({rooms,players,spread,reconcile,lessons,batch,peakRooms,counts,usage,
       outstandingEvents:total*rounds*2-counts.events,outstandingReceipts:total*rounds-counts.receipts,
       ms:Object.fromEntries(Object.entries(samples).map(([key,v]) => [key,summary(v)]))}))
   }

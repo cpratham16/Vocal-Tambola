@@ -20,6 +20,20 @@ jobs:
           node scripts/load-rooms.mjs 50 20 3000 --poll --batch=10 | tee "$RUNNER_TEMP/rooms.log"
       - name: Enforce classroom p99 below 200 ms
         run: node scripts/check-latency.mjs "$RUNNER_TEMP/rooms.log"
+  lessons:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: Reconcile every custom clue and teacher report across ten full classrooms
+        run: |
+          ulimit -n 8192
+          node scripts/load-rooms.mjs 10 40 3000 --lessons --poll
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 15
