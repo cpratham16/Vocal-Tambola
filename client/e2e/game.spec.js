@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import jsQR from 'jsqr'
 import AxeBuilder from '@axe-core/playwright'
 
 const board = page => page.getByRole('region', { name: 'Word board' }).getByRole('button')
@@ -32,7 +33,7 @@ async function accessible(page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
 }
 
-test('play through two matches with reload, reconnection and removal', async ({ browser, page }) => {
+test('play through two matches with reload, reconnection and removal', async ({ browser, page, request }) => {
   const sockets = []
   page.on('websocket', ws => sockets.push(new URL(ws.url()).protocol))
   const guestContext = await browser.newContext({ viewport: { width: 375, height: 800 } })
@@ -43,7 +44,27 @@ test('play through two matches with reload, reconnection and removal', async ({ 
   const code = await create(page, 'Teacher')
   await page.reload()
   await expect(page.getByText('Need at least 2 players')).toBeVisible()
-  await join(guest, code, 'Learner')
+  await page.getByText('Share QR code and link').click()
+  const link = await page.getByLabel('Invite link').inputValue()
+  expect(link).toBe(new URL('/?join=' + code, page.url()).href)
+  const pixels = await page.getByRole('img', {name:'Scan to join this room'}).evaluate(async svg => {
+    const image = new Image()
+    image.src = 'data:image/svg+xml,' + encodeURIComponent(new XMLSerializer().serializeToString(svg))
+    await image.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 448
+    const ctx = canvas.getContext('2d')
+    ctx.drawImage(image,0,0,448,448)
+    return Array.from(ctx.getImageData(0,0,448,448).data)
+  })
+  const decoded = jsQR(Uint8ClampedArray.from(pixels),448,448)
+  expect(decoded?.data).toBe(link)
+  await guest.goto(decoded.data)
+  await expect(guest.getByLabel('Room Code')).toHaveValue(code)
+  await expect(guest.getByLabel('Your Name')).toHaveValue('')
+  await guest.getByLabel('Your Name').fill('Learner')
+  await guest.locator('form button[type="submit"]').click()
+  await expect(guest.getByText('Waiting for host',{exact:false})).toBeVisible()
   await join(visitor, code, 'Visitor')
   await page.getByRole('button', { name: 'Start Game' }).click()
   await expect(board(page)).toHaveCount(20)
@@ -78,6 +99,18 @@ test('play through two matches with reload, reconnection and removal', async ({ 
   await expect(firstReview(guest)).toContainText('Skipped')
   expect(sockets.length).toBeGreaterThan(0)
   if (process.env.E2E_RELEASE) expect(sockets.every(protocol => protocol === 'wss:')).toBe(true)
+  await expect(guest.getByText('Teacher dashboard')).toHaveCount(0)
+  await page.getByRole('button',{name:'View class results'}).click()
+  await expect(page.getByText(/At least 3 learners/)).toBeVisible()
+  const scores = await standings(guest).allTextContents()
+  const quiz = guest.getByRole('region',{name:'Private practice'})
+  await quiz.getByRole('button',{name:/Practice missed words/}).click()
+  await quiz.getByRole('button').first().click()
+  await expect(quiz.getByText(/Correct!|Answer ·/)).toBeVisible()
+  await quiz.getByRole('button',{name:'Next word'}).click()
+  await expect(quiz.getByText(/Word 2 of/)).toBeVisible()
+  await quiz.getByRole('button',{name:'End practice'}).click()
+  expect(await standings(guest).allTextContents()).toEqual(scores)
   await accessible(page)
   await page.getByText('Play Again').click()
   expect(await page.evaluate(() => sessionStorage.getItem('wordbingo.member') === null)).toBe(true)
@@ -85,12 +118,22 @@ test('play through two matches with reload, reconnection and removal', async ({ 
   const second = await create(page, 'New host')
   expect(second).not.toBe(code)
   await join(guest,second,'New guest')
+  for (const displayName of ['Ann','Ben']) {
+    const resp = await request.post('/api/rooms/'+second+'/join',{data:{displayName}})
+    expect(resp.ok()).toBe(true)
+  }
+  await expect(page.getByText('4 / 40 players')).toBeVisible()
   await page.getByRole('button',{name:'Start Game'}).click()
   await expect(board(page)).toHaveCount(20)
   await expect(board(page).first()).toHaveAttribute('aria-pressed','false')
   await expect(guest).toHaveURL(/\/results$/, {timeout:160000})
-  await expect(standings(page)).toHaveCount(2)
-  await expect(standings(page).filter({hasText:'0 pts'})).toHaveCount(2)
+  await expect(standings(page)).toHaveCount(4)
+  await expect(standings(page).filter({hasText:'0 pts'})).toHaveCount(4)
+  await page.getByRole('button',{name:'View class results'}).click()
+  await expect(page.getByText('3 learners · 0% correct · 30 skipped')).toBeVisible()
+  await page.getByText('All words',{exact:true}).click()
+  await expect(page.getByText('0 correct · 0 wrong · 3 skipped')).toHaveCount(10)
+  await accessible(page)
   await expect(standings(guest).filter({hasText:'New host'})).toHaveCount(1)
   await guestContext.close()
 })

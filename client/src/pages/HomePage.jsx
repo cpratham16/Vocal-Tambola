@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { createSchema, joinSchema } from '../services/roomContract'
@@ -16,7 +16,9 @@ const selectCls = `${inputCls} cursor-pointer`
 export default function HomePage() {
     const navigate = useNavigate()
     const setAuth = useAuthStore((s) => s.setAuth)
-    const [activeTab, setActiveTab] = useState('create')
+    const [params] = useSearchParams()
+    const invite = params.get('join')?.toUpperCase()
+    const [activeTab, setActiveTab] = useState(invite ? 'join' : 'create')
     const [loading, setLoading] = useState(false)
 
     const createForm = useForm({
@@ -33,7 +35,7 @@ export default function HomePage() {
 
     const joinForm = useForm({
         resolver: zodResolver(joinSchema),
-        defaultValues: { roomCode: '', displayName: '' },
+        defaultValues: { roomCode: /^[A-HJ-NP-Z2-9]{6}$/.test(invite) ? invite : '', displayName: '' },
     })
 
     async function onCreateRoom(data) {

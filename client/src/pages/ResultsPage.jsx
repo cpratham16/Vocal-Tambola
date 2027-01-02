@@ -1,10 +1,14 @@
 import { useNavigate } from 'react-router-dom'
 import { useGameStore } from '../store/useGameStore'
 import { useAuthStore } from '../store/useAuthStore'
+import Practice from '../components/Practice'
+import TeacherDashboard from '../components/TeacherDashboard'
+import { useRoomStore } from '../store/useRoomStore'
 import Button from '../components/Button'
 
 export default function ResultsPage() {
   const navigate = useNavigate()
+  const isHost = useRoomStore(s => s.isHost)
   const results = useGameStore(s => s.results)
   const { playerId, clearAuth } = useAuthStore()
   if (!results) return <p role="status">Retrieving results…</p>
@@ -22,6 +26,8 @@ export default function ResultsPage() {
         <strong className="font-mono">{s.totalScore} pts</strong>
       </li>)}
     </ol>
+    {isHost && <TeacherDashboard results={results} />}
+    <Practice key={results.sessionId} results={results} />
     <h2 className="font-bold text-2xl mt-6 mb-3">Your board</h2>
     <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Your word board">
       <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${grid[0].length}, minmax(80px, 1fr))` }}>

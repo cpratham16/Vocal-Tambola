@@ -132,6 +132,50 @@ class RoomIntegrationTest {
         assertThat(http.exchange(results,HttpMethod.GET,bearer(guest),String.class).getStatusCode().value()).isEqualTo(403);
     }
 
+    @Test void onlyHostCanReadAggregateLearnerResultsAfterFinish() {
+        var host = create();
+        String code = host.get("roomCode").toString();
+        String path = "/api/game/"+code+"/insights";
+        var hostId = java.util.UUID.fromString(host.get("playerId").toString());
+        var guests = new java.util.ArrayList<Map>();
+        for (int n=0;n<4;n++) guests.add(http.postForObject("/api/rooms/"+code+"/join",
+                Map.of("displayName","Private"+n), Map.class));
+        assertThat(http.getForEntity(path,String.class).getStatusCode().value()).isEqualTo(401);
+        assertThat(http.exchange(path,HttpMethod.GET,bearer(create()),String.class).getStatusCode().value()).isEqualTo(403);
+        assertThat(http.exchange(path,HttpMethod.GET,bearer(guests.get(0)),String.class).getStatusCode().value()).isEqualTo(403);
+        var room = rooms.markGameStarted(code,hostId);
+        var bank = com.wordbingo.service.LlmService.offline("HARD",10,"SYNONYM",new java.util.Random(42));
+        var grid = com.wordbingo.service.GridPolicy.forCount(10).build(bank,new java.util.Random(12));
+        transactions.executeWithoutResult(t -> store.begin(room,grid,bank,clock.now+5000));
+        assertThat(http.exchange(path,HttpMethod.GET,bearer(host),String.class).getStatusCode().value()).isEqualTo(409);
+        rooms.kickPlayer(code,java.util.UUID.fromString(guests.get(3).get("playerId").toString()),hostId);
+        for (int round=1;round<=10;round++) {
+            clock.now = store.get(code,false).deadline();
+            games.advance(code);
+            var game = store.get(code,false);
+            if (round==1) {
+                int cell = game.cells().indexOf(bank.questions().get(0).answer());
+                for (int n=0;n<2;n++) {
+                    var player = java.util.UUID.fromString(guests.get(n).get("playerId").toString());
+                    assertThat(games.receiveAnswer(code,player,new com.wordbingo.service.GameOrchestrator.Answer(
+                            game.id(),1,(cell+n)%20,java.util.UUID.randomUUID())).accepted()).isTrue();
+                }
+            }
+            clock.now = game.deadline();
+            games.advance(code);
+        }
+        var report = http.exchange(path,HttpMethod.GET,bearer(host),Map.class).getBody();
+        assertThat(report.get("learners")).isEqualTo(3);
+        var rounds = (java.util.List<?>)report.get("rounds");
+        assertThat(rounds).hasSize(10);
+        assertThat(rounds.get(0)).isEqualTo(Map.of("round",1,"correct",1,"skipped",1));
+        assertThat(rounds.get(1)).isEqualTo(Map.of("round",2,"correct",0,"skipped",3));
+        assertThat(report.toString()).doesNotContain("Private","playerId","selectedWord");
+        assertThat(http.exchange(path,HttpMethod.GET,bearer(guests.get(0)),String.class).getStatusCode().value()).isEqualTo(403);
+        db.update("update rooms set expires_at=now()-interval '1 minute' where code=?",code);
+        assertThat(http.exchange(path,HttpMethod.GET,bearer(host),String.class).getStatusCode().value()).isEqualTo(403);
+    }
+
     @Test void savesEveryRoundAndRestoresResults() {
         var host = create();
         String code = host.get("roomCode").toString();
@@ -187,6 +231,8 @@ class RoomIntegrationTest {
         assertThat(results).contains("\"correctCount\":2","\"maxStreak\":1","\"totalScore\":320","Silent","definition");
         assertThat(http.exchange(path+"/results",HttpMethod.GET,bearer(guest),String.class).getBody())
                 .contains("\"selectedWord\":null").doesNotContain("\"correct\":true","session_id");
+        assertThat(http.exchange(path+"/insights",HttpMethod.GET,bearer(host),String.class).getBody())
+                .contains("\"suppressed\":true").doesNotContain("rounds","learners");
         // A warm review must never bypass expiry or expose the previous caller's picks.
         db.update("update rooms set expires_at=now()-interval '1 minute' where code=?",code);
         assertThat(http.exchange(path+"/results",HttpMethod.GET,bearer(host),String.class)

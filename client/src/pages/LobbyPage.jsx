@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { Copy, Crown, LogOut, Users, Zap } from 'lucide-react'
 import { toast } from 'sonner'
+import RoomInvite from '../components/RoomInvite'
 import Button from '../components/Button'
 import { useRoomStore } from '../store/useRoomStore'
 import { useAuthStore } from '../store/useAuthStore'
@@ -75,6 +76,7 @@ export default function LobbyPage() {
                         <Copy size={18} className="text-ink" />
                     </button>
                 </div>
+                {!preparing && <RoomInvite code={code} />}
             </div>
 
             {/* Config Summary */}
