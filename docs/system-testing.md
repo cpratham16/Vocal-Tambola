@@ -25,6 +25,17 @@ A local PostgreSQL 17 rehearsal applied the original V1 schema, seeded 500 synth
 
 This checks schema compatibility and preservation of counts and totals. The fixture uses placeholder boards and questions. It does not exercise review rendering for arbitrary legacy games or simulate Flyway history on a customer backup. The release rehearsal separately checks a fresh Flyway installation and a restore with the current game format.
 
+### Lobby write comparison
+
+On the same disposable PostgreSQL 17 setup, each schema received 100,000 updates to `last_seen_at` over 20,000 players. Each of five passes used 40 statements of 500 rows. Before each sample the local test repacked the table with `VACUUM FULL` and refreshed statistics to compare newly packed pages. The application migration itself does not repack existing pages.
+
+| Schema | Updates | Heap-only updates | Write-ahead log bytes |
+|---|---:|---:|---:|
+| V5 | 100,000 | 0 | 52,160,968 |
+| V6 | 100,000 | 75,689 | 18,423,952 |
+
+Measured log volume fell by 64.7% in this test. The figures use PostgreSQL update counters and the difference between the starting and ending insert positions in the write-ahead log. This isolated measurement excludes network traffic, authentication and single-row HTTP transaction overhead. It cannot predict the change in p99 response time.
+
 ## Coverage and acceptance criteria
 
 | Area | Actions exercised | Required outcome |

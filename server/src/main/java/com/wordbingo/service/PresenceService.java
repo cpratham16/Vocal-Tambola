@@ -16,6 +16,7 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class PresenceService {
+    private final PresenceBatch pulses;
     private final ActivePresence activePresence;
     private final JdbcTemplate db;
     private final SocketAccess sockets;
@@ -46,26 +47,9 @@ public class PresenceService {
             var snapshot = activePresence.current(member.room(), member.id());
             if (snapshot != null) return snapshot;
         }
-        // One small response lets connected players detect dropped events without
-        // continually reloading every player's name, the board and the questions.
-        var rows = db.queryForList("""
-            with member as materialized (
-                select p.id,p.is_host,r.id as room_id,r.status,r.attempt_id,g.revision
-                from players p join rooms r on p.room_id=r.id
-                left join game_sessions g on g.id=r.attempt_id
-                where p.id=? and not p.is_kicked and r.code=? and r.status<>'EXPIRED'
-                  and (r.status in ('ACTIVE','PREPARING') or r.expires_at>now())
-            ), pulse as (
-                update players p set last_seen_at=now() from member m
-                where m.status='LOBBY' and m.id=p.id and not p.is_kicked
-            )
-            select m.is_host,m.status,m.attempt_id as "sessionId",m.revision,
-                (select count(*) from players x where x.room_id=m.room_id and not x.is_kicked) as "playerCount"
-            from member m
-            """,member.id(),member.room());
-        if (rows.isEmpty()) throw new org.springframework.web.server.ResponseStatusException(
+        var state = pulses.heartbeat(member);
+        if (state == null) throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.FORBIDDEN, "MEMBERSHIP_REQUIRED");
-        var state = rows.get(0);
         boolean host = Boolean.TRUE.equals(state.remove("is_host"));
         if (!member.expiry().isAfter(Instant.now().plusSeconds(600)))
             state.put("token",jwt.generate(member.id(),member.room(),host));

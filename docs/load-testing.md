@@ -15,6 +15,29 @@ Each of 20,000 simulated players authenticates a separate WSS connection. REST t
 
 Use p99 for each operation in each independent run. Do not average away a slow trial. The maximum is a separate measure. An interrupted or incorrect game is always a failure. The 20,000-player clients do not render the UI. Real Chromium tests exercise the deployed web build separately. These measurements exclude the public internet, DNS propagation, WAN loss, live model providers and a reconnect storm.
 
+### 95cb183 · [three HTTPS trials](https://github.com/cpratham16/Vocal-Tambola/actions/runs/53264175214)
+
+Times are in milliseconds. Each cell gives p50 / p95 / **p99** / maximum. The gate applies to p99 for every operation in each trial.
+
+| Operation | [Trial 1](https://github.com/cpratham16/Vocal-Tambola/actions/runs/53264175214/job/164949745571) | [Trial 2](https://github.com/cpratham16/Vocal-Tambola/actions/runs/53264175214/job/164949745973) | [Trial 3](https://github.com/cpratham16/Vocal-Tambola/actions/runs/53264175214/job/164949745803) |
+|---|---:|---:|---:|
+| Start | 26 / 621 / **878** / 1027 | 6 / 21 / **40** / 134 | 9 / 24 / **62** / 159 |
+| Scheduler | 14 / 162 / **301** / 616 | 9 / 16 / **26** / 83 | 9 / 19 / **39** / 248 |
+| Round signal | 18 / 171 / **317** / 650 | 10 / 19 / **34** / 108 | 11 / 24 / **53** / 251 |
+| Clue | 5 / 53 / **156** / 465 | 2 / 5 / **14** / 55 | 2 / 9 / **23** / 99 |
+| Receipt | 27 / 237 / **432** / 736 | 15 / 31 / **50** / 162 | 17 / 39 / **82** / 295 |
+| Review | 21 / 88 / **136** / 248 | 13 / 24 / **40** / 97 | 14 / 31 / **53** / 116 |
+| Create | 5 / 96 / **202** / 291 | 2 / 10 / **61** / 158 | 3 / 19 / **51** / 152 |
+| Join | 5 / 88 / **213** / 2336 | 1 / 6 / **16** / 77 | 2 / 17 / **41** / 134 |
+| WSS upgrade | 6 / 40 / **76** / 227 | 2 / 9 / **23** / 114 | 3 / 24 / **58** / 178 |
+| Presence | 4 / 553 / **2147** / 2547 | 1 / 6 / **21** / 139 | 1 / 13 / **40** / 234 |
+
+Each completed run verified all 20,000 sockets, 400,000 phase events, 200,000 private answer receipts and 20,000 reviews. HTTPS request totals were 373,620, 328,377, 331,093 in table order.
+
+Across the completed trials, sampled memory peaked at 3,016 MiB for Spring, 3,327 MiB for Caddy, 220 MiB for PostgreSQL, 1,171 MiB for the client driver. Samples were taken every 15 seconds. The driver competed with the stack for the same host resources.
+
+The V6 migration, three answer writers on a 24 ms cycle and startup preflight used the same arrival and gameplay workload as 704d594. Trials 2 and 3 passed all ten p99 thresholds. Trial 1 reached 2,147 ms p99 on presence and 878 ms on starts. At one sample, 14 requests were waiting for a JDBC connection. No trial lost a game. The [database comparison](system-testing.md#lobby-write-comparison) isolates the effect on log volume.
+
 ### 704d594 · [three HTTPS trials](https://github.com/cpratham16/Vocal-Tambola/actions/runs/53263089603)
 
 Times are in milliseconds. Each cell gives p50 / p95 / **p99** / maximum. The gate applies to p99 for every operation in each trial.
@@ -39,6 +62,15 @@ Across the completed trials, sampled memory peaked at 3,034 MiB for Spring, 3,29
 Only trial 1 passed the full p99 gate. Trials 2 and 3 verified all results but missed the latency target. In trial 2, PostgreSQL recorded 187,458 presence statements and 20,433 grouped writes. Their cumulative execution times were 84.7 and 83.8 seconds. These sums include concurrent work.
 
 ### 1,000-player start bursts
+
+Two consecutive runs of the same application after startup preflight passed the six p99 checks. Both completed 50 overlapping rooms in batches of ten with 20,000 phase events, 10,000 accepted answers and 1,000 reviews. The first needed one state read during polling and the second needed seven. Both used the smaller default application container. The six operation columns are p99 in milliseconds. The maximum covers all six operations. In the second run one receipt reached 213 ms.
+
+| Burst | Start | Scheduler | Signal | Clue | Receipt | Review | Maximum | Errors / discrepancies |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| [Run 53264175248](https://github.com/cpratham16/Vocal-Tambola/actions/runs/53264175248/job/164949745941) | 124 | 20 | 27 | 12 | 12 | 114 | 152 | 0 / 0 |
+| [Run 53264346934](https://github.com/cpratham16/Vocal-Tambola/actions/runs/53264346934/job/164950299385) | 142 | 28 | 103 | 80 | 37 | 165 | 213 | 0 / 0 |
+
+#### Earlier burst trials
 
 The [5a026e3 burst](https://github.com/cpratham16/Vocal-Tambola/actions/runs/53262034571/job/164943032172) returned p99 values of 127 ms for starts, 23 for scheduler delay, 36 for signals, 22 for clues, 9 for receipts and 83 for reviews. The [704d594 burst](https://github.com/cpratham16/Vocal-Tambola/actions/runs/53263089612/job/164946333589) completed all 10,000 commands and 1,000 reviews with zero discrepancies. Its start p99 rose to 414 ms. The other five p99 values were 115, 127, 121, 160 and 130 ms respectively. On [f37b07d](https://github.com/cpratham16/Vocal-Tambola/actions/runs/53263486061/job/164947560254), the same six p99 values were 196, 61, 79, 56, 67 and 126 ms. These bursts use the smaller default container and ten simultaneous starts per batch.
 

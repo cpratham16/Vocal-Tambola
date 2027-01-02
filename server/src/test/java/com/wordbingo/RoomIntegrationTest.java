@@ -16,7 +16,7 @@ import java.util.concurrent.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest(properties={"app.retention-hours=24","app.batch-answers=true"}, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(properties={"app.retention-hours=24","app.batch-answers=true","app.batch-presence=true"}, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @EnabledIfEnvironmentVariable(named = "RUN_DB_TESTS", matches = "true")
 class RoomIntegrationTest {
     private final org.springframework.web.client.RestTemplate http = new org.springframework.web.client.RestTemplate();
@@ -191,6 +191,41 @@ class RoomIntegrationTest {
         db.update("update rooms set expires_at=now()-interval '1 minute' where code=?",code);
         assertThat(http.exchange(path+"/results",HttpMethod.GET,bearer(host),String.class)
                 .getStatusCode().value()).isEqualTo(403);
+    }
+
+    @Test void concurrentHeartbeatsKeepMembershipAndRenewalPrivate() throws Exception {
+        var first = create();
+        var second = create();
+        String a = first.get("roomCode").toString(), b = second.get("roomCode").toString();
+        var id = java.util.UUID.fromString(first.get("playerId").toString());
+        var other = java.util.UUID.fromString(second.get("playerId").toString());
+        http.postForObject("/api/rooms/"+a+"/join",Map.of("displayName","Guest"),Map.class);
+        var now = java.time.Instant.now();
+        var pool = Executors.newFixedThreadPool(16);
+        try {
+            var tasks = new java.util.ArrayList<Callable<Boolean>>();
+            for (int i=0; i<100; i++) {
+                int type = i%4;
+                tasks.add(() -> {
+                    var member = new com.wordbingo.config.Membership.Member(
+                            type==2 ? other : id, type>=2 ? b : a, now.plusSeconds(type==1 ? 60 : 3600));
+                    if (type==3) {
+                        org.assertj.core.api.Assertions.assertThatThrownBy(() -> presence.heartbeat(member))
+                                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                                .hasMessageContaining("403");
+                    } else {
+                        var state = presence.heartbeat(member);
+                        assertThat(state).containsEntry("playerCount",type==2 ? 1L : 2L)
+                                .doesNotContainKeys("id","code","is_host");
+                        assertThat(state.containsKey("token")).isEqualTo(type==1);
+                    }
+                    return true;
+                });
+            }
+            for (var result : pool.invokeAll(tasks,10,TimeUnit.SECONDS)) assertThat(result.get()).isTrue();
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test void staleLobbySweepTransfersOwnershipAndPreservesRecentPlayers() {
