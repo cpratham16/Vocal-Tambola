@@ -45,6 +45,7 @@ class RoomIntegrationTest {
         public java.time.Instant instant() { return java.time.Instant.ofEpochMilli(now); }
     }
     @Autowired JdbcTemplate db;
+    @Autowired com.wordbingo.service.ActivePresence activePresence;
     @Autowired com.wordbingo.service.PresenceService presence;
 
     @Test void duplicateOwnerIsRefusedAndExistingGameSurvives() {
@@ -181,6 +182,7 @@ class RoomIntegrationTest {
         assertThat(db.queryForObject("select count(*) from player_responses where session_id=?",Integer.class,id)).isEqualTo(20);
         assertThat(db.queryForObject("select count(*) from player_scores where session_id=?",Integer.class,id)).isEqualTo(2);
         assertThat(db.queryForObject("select count(*) from rooms r join game_sessions g on g.id=r.attempt_id where g.id=? and g.current_round=10 and r.status='FINISHED' and r.ended_at is not null and g.ended_at is not null",Integer.class,id)).isEqualTo(1);
+        assertThat(activePresence.current(code,java.util.UUID.fromString(host.get("playerId").toString()))).isNull();
         String results = http.exchange(path+"/results",HttpMethod.GET,bearer(host),String.class).getBody();
         assertThat(results).contains("\"correctCount\":2","\"maxStreak\":1","\"totalScore\":320","Silent","definition");
         assertThat(http.exchange(path+"/results",HttpMethod.GET,bearer(guest),String.class).getBody())
@@ -189,6 +191,24 @@ class RoomIntegrationTest {
         db.update("update rooms set expires_at=now()-interval '1 minute' where code=?",code);
         assertThat(http.exchange(path+"/results",HttpMethod.GET,bearer(host),String.class)
                 .getStatusCode().value()).isEqualTo(403);
+    }
+
+    @Test void rolledBackCountdownDoesNotPublishPresence() {
+        var host = create();
+        String code = host.get("roomCode").toString();
+        var id = java.util.UUID.fromString(host.get("playerId").toString());
+        http.postForObject("/api/rooms/"+code+"/join",Map.of("displayName","Guest"),Map.class);
+        var room = rooms.markGameStarted(code,id);
+        var bank = com.wordbingo.service.LlmService.offline("HARD",10,"SYNONYM",new java.util.Random(42));
+        var grid = com.wordbingo.service.GridPolicy.forCount(10).build(bank,new java.util.Random(12));
+        transactions.executeWithoutResult(t -> {
+            assertThat(store.begin(room,grid,bank,clock.now+5000)).isTrue();
+            assertThat(activePresence.current(code,id)).isNull();
+            t.setRollbackOnly();
+        });
+        assertThat(activePresence.current(code,id)).isNull();
+        assertThat(http.postForEntity("/api/rooms/"+code+"/presence",bearer(host),Map.class)
+                .getBody().get("status")).isEqualTo("PREPARING");
     }
 
     @Test void checksDeadlineAndMembershipAtTheAnswerWrite() {
@@ -211,7 +231,12 @@ class RoomIntegrationTest {
         assertThat(http.postForEntity(pulse,bearer(guest),Map.class).getStatusCode().value()).isEqualTo(200);
         assertThat(db.queryForObject("select last_seen_at from players where id=?",java.sql.Timestamp.class,guestId))
                 .isEqualTo(before);
+        assertThat(activePresence.current(code,guestId)).containsEntry("revision",game.revision())
+                .containsEntry("playerCount",2).containsEntry("sessionId",game.id());
+        assertThat(activePresence.current(code,java.util.UUID.randomUUID())).isNull();
         rooms.kickPlayer(code,guestId,hostId);
+        assertThat(activePresence.current(code,guestId)).isNull();
+        assertThat(http.postForEntity(pulse,bearer(host),Map.class).getBody().get("playerCount")).isEqualTo(1);
         assertThat(http.postForEntity(pulse,bearer(guest),Map.class).getStatusCode().value()).isEqualTo(403);
         assertThat(games.receiveAnswer(code,guestId,answer).reason()).isEqualTo("INVALID_SESSION");
         clock.now = game.deadline()-1;

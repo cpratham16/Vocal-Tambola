@@ -13,6 +13,7 @@ import java.util.*;
 @Repository
 @RequiredArgsConstructor
 public class GameStore {
+    private final ActivePresence activePresence;
     private final JdbcTemplate db;
     private final ObjectMapper mapper;
 
@@ -162,6 +163,10 @@ public class GameStore {
                 .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "NO_GAME"));
     }
 
+    void publishPresence(String code, UUID session, long revision, boolean finished) {
+        activePresence.publish(code, session, revision, finished);
+    }
+
     public boolean begin(com.wordbingo.entity.Room room, List<List<String>> grid, LlmService.WordBank bank, long deadline) {
         int updated = db.update("""
             update rooms set status='ACTIVE',started_at=now()
@@ -172,11 +177,13 @@ public class GameStore {
             insert into game_sessions(id,room_id,grid,questions,grid_rows,grid_cols,started_at,phase,deadline_ms)
             values (?,?,?::jsonb,?::jsonb,?,?,now(),'COUNTDOWN',?)
             """,room.getAttemptId(),room.getId(),encode(grid),encode(bank.questions()),grid.size(),grid.get(0).size(),deadline);
-        int players = db.update("""
+        var players = db.queryForList("""
             insert into player_scores(session_id,player_id)
             select ?,id from players where room_id=? and not is_kicked
-            """,room.getAttemptId(),room.getId());
-        if (players < 2) throw new IllegalStateException("Insufficient players");
+            returning player_id
+            """,UUID.class,room.getAttemptId(),room.getId());
+        if (players.size() < 2) throw new IllegalStateException("Insufficient players");
+        activePresence.prepare(room.getCode(), room.getAttemptId(), Set.copyOf(players));
         return true;
     }
 }

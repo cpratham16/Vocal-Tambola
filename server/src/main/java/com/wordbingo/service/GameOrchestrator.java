@@ -146,6 +146,7 @@ public class GameOrchestrator {
                 where attempt_id=?
                 """,game.id());
             RoomService.afterCommit(() -> {
+                store.publishPresence(code, game.id(), game.revision()+1, finished);
                 if (finished) {
                     metrics.counter("game.completed").increment();
                     notifyRoom(code,next,game.id(),game.revision()+1);

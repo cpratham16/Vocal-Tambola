@@ -16,6 +16,7 @@ import java.util.*;
 @Service
 @RequiredArgsConstructor
 public class PresenceService {
+    private final ActivePresence activePresence;
     private final JdbcTemplate db;
     private final SocketAccess sockets;
     private final SimpMessagingTemplate broker;
@@ -40,6 +41,11 @@ public class PresenceService {
     }
 
     public Map<String,Object> heartbeat(Membership.Member member) {
+        // The filter has verified the token. Always consult the database for renewal.
+        if (control.isReady() && member.expiry().isAfter(Instant.now().plusSeconds(600))) {
+            var snapshot = activePresence.current(member.room(), member.id());
+            if (snapshot != null) return snapshot;
+        }
         // One small response lets connected players detect dropped events without
         // continually reloading every player's name, the board and the questions.
         var rows = db.queryForList("""

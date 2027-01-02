@@ -22,6 +22,7 @@ import java.util.stream.Collectors;
 @Slf4j
 public class RoomService {
 
+    private final ActivePresence activePresence;
     private final RoomRepository roomRepository;
     private final org.springframework.jdbc.core.JdbcTemplate db;
     private final GameControl control;
@@ -140,6 +141,8 @@ public class RoomService {
         Player target = playerRepository.findByIdAndRoomCode(targetPlayerId, code)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "PLAYER_NOT_FOUND"));
         if (target.isKicked()) return;
+        // Evict under the room lock. A rollback safely falls back to PostgreSQL.
+        activePresence.invalidate(code);
         target.setKicked(true);
         afterCommit(() -> sockets.revoke(targetPlayerId));
         playerRepository.save(target);

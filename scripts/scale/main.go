@@ -59,6 +59,7 @@ func configureHTTPS() {
 	dialer.TLSClientConfig = tlsConfig.Clone()
 	api = "https://localhost/api/"
 	endpoint = "wss://localhost/ws/websocket"
+	handshakes = make(chan struct{}, 32)
 	secure = true
 }
 
@@ -386,14 +387,30 @@ func main() {
 	var ready, completed sync.WaitGroup
 	ready.Add(rooms * seats)
 	completed.Add(rooms * seats)
-	slots := make(chan struct{}, 12)
+	workers, spread := 12, 60*time.Second
+	var admissions <-chan time.Time
+	if secure {
+		// Model a paced arrival, keeping every cold request in the sample.
+		// Do not let a backlog of missed ticks cause a catch-up burst.
+		workers, spread = 4, 90*time.Second
+		ticker := time.NewTicker(6 * time.Millisecond)
+		defer ticker.Stop()
+		admissions = ticker.C
+		fmt.Println("TLS ramp: 4 enrolling rooms, 6ms admission interval, 32 upgrades, up to 90s start spread")
+	}
+	slots := make(chan struct{}, workers)
 	for n := range groups {
 		slots <- struct{}{}
 		go func(n int) {
 			defer func() { <-slots }()
 			r := &groups[n]
-			call("rooms", settings, "", 201, &r.host)
 			for j := 0; j < seats; j++ {
+				if admissions != nil {
+					<-admissions
+				}
+				if j == 0 {
+					call("rooms", settings, "", 201, &r.host)
+				}
 				m := r.host
 				if j != 0 {
 					call("rooms/"+r.host.RoomCode+"/join", fmt.Sprintf("{\"displayName\":\"Student%d\"}", j), "", 200, &m)
@@ -408,7 +425,7 @@ func main() {
 	fmt.Println("All sockets connected")
 	time.Sleep(1500 * time.Millisecond)
 	var launching sync.WaitGroup
-	step := min(300*time.Millisecond, 60*time.Second/time.Duration(rooms))
+	step := min(300*time.Millisecond, spread/time.Duration(rooms))
 	for n := range groups {
 		r := &groups[n]
 		launching.Add(1)
