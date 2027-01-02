@@ -22,7 +22,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      - name: Measure 500 rooms through Caddy with verified TLS
+      - name: Measure 500 rooms with verified TLS and bounded upstream connections
         shell: bash
         run: |
           nproc

@@ -155,21 +155,37 @@ public class RoomService {
     @Transactional
     public Room markGameStarted(String code, UUID requestingPlayerId) {
         control.admit(false);
-        Room room = lock(code);
-        if (!room.getHostPlayerId().equals(requestingPlayerId))
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "NOT_HOST");
+        if (!code.matches("[A-HJ-NP-Z2-9]{6}"))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"INVALID_CODE");
+        var rooms = db.query("""
+            select id,host_player_id,status,expires_at,difficulty,max_players,question_count,
+                time_per_question,question_type from rooms where code=? for update
+            """,(rs,n) -> Room.builder().id(rs.getObject(1,UUID.class)).code(code)
+                .hostPlayerId(rs.getObject(2,UUID.class)).status(rs.getString(3))
+                .expiresAt(rs.getTimestamp(4).toInstant()).difficulty(rs.getString(5))
+                .maxPlayers(rs.getShort(6)).questionCount(rs.getShort(7))
+                .timePerQuestion(rs.getShort(8)).questionType(rs.getString(9)).build(),code);
+        if (rooms.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND,"ROOM_NOT_FOUND");
+        Room room = rooms.get(0);
+        if ("EXPIRED".equals(room.getStatus()) ||
+                ("LOBBY".equals(room.getStatus()) && !room.getExpiresAt().isAfter(Instant.now())))
+            throw new ResponseStatusException(HttpStatus.GONE,"ROOM_EXPIRED");
+        if (!requestingPlayerId.equals(room.getHostPlayerId()))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,"NOT_HOST");
         if (!"LOBBY".equals(room.getStatus()))
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "ALREADY_STARTED");
-
-        long players = playerRepository.countByRoomIdAndIsKickedFalse(room.getId());
-        if (players < 2)
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "NOT_ENOUGH_PLAYERS");
-
-        room.setStatus("PREPARING");
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"ALREADY_STARTED");
         room.setAttemptId(UUID.randomUUID());
-        room.setFailure(null);
+        // The roster is stable under the room lock. Count in a new snapshot
+        // so a concurrent final join is included after the lock is granted.
+        int updated = db.update("""
+            update rooms set status='PREPARING',attempt_id=?,failure=null,started_at=now(),
+                expires_at=now()+? * interval '1 hour'
+            where id=? and (select count(*) from players where room_id=? and not is_kicked)>=2
+            """,room.getAttemptId(),expireHours,room.getId(),room.getId());
+        if (updated != 1) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"NOT_ENOUGH_PLAYERS");
+        room.setStatus("PREPARING");
         room.setStartedAt(Instant.now());
-        return roomRepository.save(room);
+        return room;
     }
 
     public static void afterCommit(Runnable task) {

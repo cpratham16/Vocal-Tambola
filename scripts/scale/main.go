@@ -52,9 +52,9 @@ func configureHTTPS() {
 	transport := client.Transport.(*http.Transport)
 	transport.DialContext = dial
 	transport.TLSClientConfig = tlsConfig
-	transport.ForceAttemptHTTP2 = true
-	transport.MaxConnsPerHost = 96
-	transport.MaxIdleConnsPerHost = 96
+	// Bound pooled HTTPS concurrency independently of long-lived WSS sockets.
+	transport.MaxConnsPerHost = 64
+	transport.MaxIdleConnsPerHost = 64
 	dialer.NetDialContext = dial
 	dialer.TLSClientConfig = tlsConfig.Clone()
 	api = "https://localhost/api/"
@@ -252,9 +252,12 @@ func (m member) play(r *room, i int, ready, completed *sync.WaitGroup) {
 		headers.Set("Origin", "https://localhost")
 	}
 	start := time.Now()
-	ws, _, err := dialer.Dial(endpoint, headers)
+	ws, response, err := dialer.Dial(endpoint, headers)
 	if err != nil {
 		progress()
+		if response != nil {
+			log.Fatalf("WS handshake failed with HTTP %d", response.StatusCode)
+		}
 		log.Fatalf("WS handshake failed (%T)", err)
 	}
 	defer ws.Close()
@@ -280,8 +283,16 @@ func (m member) play(r *room, i int, ready, completed *sync.WaitGroup) {
 	send("SUBSCRIBE\nid:g\ndestination:/topic/game/" + m.RoomCode + "\n\n")
 	send("SUBSCRIBE\nid:r\ndestination:/user/queue/receipts\n\n")
 	done := make(chan struct{})
-	defer close(done)
-	go m.heartbeat(done, i)
+	var pulses sync.WaitGroup
+	pulses.Add(1)
+	go func() {
+		defer pulses.Done()
+		m.heartbeat(done, i)
+	}()
+	defer func() {
+		close(done)
+		pulses.Wait()
+	}()
 	connected.Add(1)
 	<-handshakes
 	ws.SetReadDeadline(time.Now().Add(15 * time.Minute))
@@ -414,7 +425,7 @@ func main() {
 	expected := int64(rooms * seats * rounds)
 	check(peak.Load() == int64(rooms) && receipts.Load() == expected && events.Load() == expected*2 && finished.Load() == int64(rooms*seats), "incomplete or non-overlapping games")
 	if secure {
-		check(verifiedWS.Load() == int64(rooms*seats) && verifiedHTTP.Load() >= int64(rooms*(2*seats+1))+presence.Load(), "missing TLS verifications")
+		check(verifiedWS.Load() == int64(rooms*seats) && verifiedHTTP.Load() == int64(rooms*(2*seats+1))+presence.Load(), "missing TLS verifications")
 		fmt.Printf("Verified HTTPS requests=%d WSS sockets=%d\n", verifiedHTTP.Load(), verifiedWS.Load())
 	}
 	mu.Lock()

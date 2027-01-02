@@ -26,6 +26,7 @@
             header_up -Forwarded
             header_up -X-Real-IP
             transport http {
+                keepalive 10s
                 keepalive_idle_conns_per_host 64
                 dial_timeout 3s
                 response_header_timeout 35s

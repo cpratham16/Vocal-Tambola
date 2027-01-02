@@ -11,6 +11,7 @@ const reports = [...log.matchAll(/^Report (.+)$/gm)]
 const direct = [...log.matchAll(/^(?:Direct Spring HTTP and WebSocket|Caddy HTTPS and WSS) run (\d+) rooms x (\d+) players\s*$/gm)]
 assert.equal(reports.length + direct.length,1,'Expected exactly one benchmark')
 let ms, clients
+const phases = {}
 if (reports.length) {
   const report = JSON.parse(reports[0][1])
   clients = report.rooms * report.players
@@ -22,8 +23,14 @@ if (reports.length) {
   clients = Number(direct[0][1]) * Number(direct[0][2])
   if (direct[0][0].startsWith('Caddy')) {
     const proof = log.match(/^Verified HTTPS requests=(\d+) WSS sockets=(\d+)\s*$/m)
-    assert.ok(proof && Number(proof[1]) >= 2*clients + Number(direct[0][1]) &&
+    const rooms = Number(direct[0][1])
+    const last = [...log.matchAll(/^clients=(\d+) starts=(\d+) peakRooms=(\d+) events=(\d+) receipts=(\d+) presence=(\d+) reviews=(\d+)\s*$/gm)].at(-1)
+    assert.ok(last && +last[1] === clients && +last[2] === rooms && +last[3] === rooms &&
+      +last[4] === clients*20 && +last[5] === clients*10 && +last[7] === clients, 'Incomplete game counters')
+    const presence = +last[6]
+    assert.ok(proof && Number(proof[1]) === 2*clients + rooms + presence &&
       Number(proof[2]) === clients, 'Missing verified TLS clients')
+    Object.assign(phases, {create:rooms, join:clients-rooms, handshake:clients, presence})
   }
   assert.ok(/^PASS: database counts verified\s*$/m.test(log),'Incomplete backend run')
   ms = {}
@@ -33,9 +40,11 @@ if (reports.length) {
 }
 const metric = strict ? 'max' : 'p99'
 for (const key of ['start','scheduler','signal','clue','receipt','results']) {
-  const expected = clients * (key === 'start' || key === 'results' ? 1 : 10)
+  phases[key] = clients * (key === 'start' || key === 'results' ? 1 : 10)
+}
+for (const [key,expected] of Object.entries(phases)) {
   const value = ms[key]?.[metric]
-  assert.ok(expected > 0 && ms[key]?.n === expected && Number.isFinite(value) && value >= 0,
+  assert.ok(expected > 0 && ms[key]?.n === expected && Number.isFinite(value) && value >= 0 && ms[key].max >= ms[key].p99,
     'Missing samples or invalid timing for '+key)
   console.log(key,metric,value,'ms')
   if (value >= 200) process.exitCode = 1

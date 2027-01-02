@@ -113,7 +113,19 @@ export async function withStack(run, load) {
     await run({compose, db, sql, call, eventually, marker, project, ca})
   } catch (error) {
     try {
-      const log = compose('logs','--tail','400','app','db','web')
+      // Proxy logs can contain request headers. Emit only allowlisted categories.
+      const web = compose('logs','--no-log-prefix','--tail','100','web')
+      const categories = ['connection reset by peer','broken pipe','i/o timeout','connection refused',
+        'cannot assign requested address','too many open files','EOF','context canceled','timeout awaiting response headers']
+      const causes = new Set()
+      for (const line of web.split('\n')) {
+        try {
+          const entry = JSON.parse(line)
+          if (entry.level === 'error') causes.add(categories.find(c => entry.msg?.includes(c)) ?? 'other')
+        } catch { /* No raw output. */ }
+      }
+      if (causes.size) console.error('Caddy failure categories', [...causes].join(', '))
+      const log = compose('logs','--tail','400','app','db')
       for (const line of log.split('\n').filter(line => /Caused by:|ERROR|FATAL|Error:|RejectedExecution|TaskRejected|ownership lost|preparation failed/.test(line)).slice(-8)) {
         if (!/secret|password|jwt|token|bearer/i.test(line)) console.error(line.slice(0,400))
       }
